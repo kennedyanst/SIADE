@@ -1,70 +1,57 @@
-
-.stButton button {
-    width: 100%;
-    color: cyan;
-    border: 2px solid #00ffff;
-    
+[data-testid="stMainBlockContainer"] {max-width: 1480px; padding: 2.5rem clamp(1rem, 3vw, 3.5rem) 4rem;}
+[data-testid="stHeader"] {background: transparent; height: 2rem;}
+.st-key-cabecalho {border-bottom: 1px solid #354245; padding-bottom: .8rem; margin-bottom: .7rem;}
+.marca {display:flex; align-items:center; gap:1.15rem; min-height:3rem;}
+.marca b {white-space:nowrap; font-size:clamp(1.45rem,2.4vw,2.15rem); letter-spacing:-.06em;}
+.marca i {display:inline-flex; align-items:flex-end; gap:3px; height:.78em; vertical-align:baseline;}
+.marca u {background:#32e4df; width:.18em; height:35%; border-radius:1px;}
+.marca u:nth-child(2) {height:65%;}
+.marca u:last-child {height:100%;}
+.marca span {border-left:1px solid #526264; padding-left:1rem; color:#d3dfdf; font-size:.95rem; line-height:1.3;}
+[data-testid="stMain"] h1 {font-weight:720; letter-spacing:-.045em; font-size:clamp(2rem,3.1vw,3.1rem); line-height:1.09;}
+[data-testid="stMain"] h2, [data-testid="stMain"] h3 {letter-spacing:-.025em;}
+[data-testid="stFileUploaderDropzone"] {border:1px dashed #648183; padding:1.15rem; border-radius:.7rem;}
+.st-key-importar, .st-key-exemplo {background:#111719;}
+.st-key-importar [data-testid="stFileUploaderDropzone"] {
+  min-height:15.5rem; display:grid; justify-items:center; align-content:center;
+  grid-template-columns:1fr; gap:.75rem; padding:1.5rem 1rem; background:#0d1213;
 }
-.stButton button:hover {
-    color: black;
-    background-color: cyan;
-    border: 2px solid white;
+.st-key-importar [data-testid="stFileUploaderDropzone"]::before {
+  content:"Arraste seu arquivo até aqui"; font-size:1.12rem; font-weight:600; text-align:center;
 }
-
-h1{
-    text-align: center;
-    color: cyan;
+.st-key-importar [data-testid="stFileUploaderDropzone"] button {
+  color:#081516; background:#32e4df; border-color:#32e4df; padding-inline:1.6rem;
 }
-
-h2{
-        color: rgb(255, 255, 255);
-        text-align: justify;
-        font-size: 25px;
+.st-key-importar [data-testid="stFileUploaderDropzone"] button p {font-size:0;}
+.st-key-importar [data-testid="stFileUploaderDropzone"] button p::after {
+  content:"Selecionar arquivo"; font-size:1rem; font-weight:650;
 }
-        
-.main{
-        background-color: rgb(0, 0, 0);
+.st-key-importar [data-testid="stFileUploaderDropzoneInstructions"] span {font-size:0;}
+.st-key-importar [data-testid="stFileUploaderDropzoneInstructions"] span::after {
+  content:"CSV ou XLSX"; font-size:.875rem; color:#c1cfcf;
 }
-
-
-/*BARRA LATERAL*/
-.st-emotion-cache-1itdyc2{
-        background-color:rgb(2, 183, 183);
-        
+.st-key-apresentacao {max-width:1100px;}
+.st-key-apresentacao [data-testid="stVerticalBlock"] {gap:.15rem;}
+.st-key-apresentacao button, [data-testid="stPageLink"] a {color:#32e4df;}
+.st-key-exemplo [data-testid="stButton"] button {border-color:#32e4df;}
+.trilha {border-right:1px solid #354245; min-height:17rem; padding-right:.7rem;}
+.trilha strong {font-size:.94rem;}
+.trilha ol {padding:0; margin:1.1rem 0; list-style:none;}
+.trilha li {display:flex; align-items:center; gap:.55rem; color:#aebcbd; margin:0; position:relative; padding-bottom:1.45rem;}
+.trilha li:not(:last-child)::after {content:""; position:absolute; top:1.65rem; left:.8rem; height:1.45rem; border-left:1px solid #536468;}
+.trilha b {display:grid; place-items:center; border:1px solid #788a8b; border-radius:50%; width:1.65rem; height:1.65rem; font-size:.85rem;}
+.trilha .atual {font-weight:bold;color:#f2ffff;}
+.trilha .atual b {color:#071415; background:#32e4df; border-color:#32e4df;}
+.trilha .concluido b {color:#32e4df; border-color:#32e4df;}
+@media(max-width:760px){
+  [data-testid="stMainBlockContainer"] {padding:2.3rem 1rem;}
+  .marca {min-height:2rem;}
+  .trilha {border-right:0; min-height:0;}
+  .trilha ol {display:flex; flex-wrap:wrap; gap:.8rem; margin:.5rem 0;}
+  .trilha li {font-size:.8rem; padding:0;}
+  .trilha li::after {display:none;}
+  .st-key-importar [data-testid="stFileUploaderDropzone"] {min-height:9.5rem;}
+  .st-key-apresentacao p {font-size:.93rem;}
+  .st-key-cabecalho [data-testid="stHorizontalBlock"] {flex-wrap:wrap;}
+  .st-key-cabecalho [data-testid="stColumn"] {min-width:fit-content; flex:1 1 auto;}
 }
-
-/*TEXTO DE NAVEGAÇÃO*/
-.st-emotion-cache-1q2d4ya{
-    color: rgb(0, 0, 0);
-    font-size: 12px;
-}
-
-.st-emotion-cache-1dj0hjr{
-    color: white;
-    font-size: 12px;
-}
-
-/*PAGINAS*/
-.st-emotion-cache-i4rl61:hover{
-    background-color: cyan;
-    
-}
-
-/*HEARDER */
-.st-emotion-cache-h4xjwg {
-    display: none;
-}
-
-
-/*NAVEGAÇÃO*/
-.eczjsme14 {
-    background-color: rgb(13, 223, 213);
-    border: 2px solid cyan;
-}
-
-/*NAVEGAÇÃO HOVER*/
-.eczjsme14:hover {
-    background-color: cyan;
-    border: 2px solid white;
-}
-

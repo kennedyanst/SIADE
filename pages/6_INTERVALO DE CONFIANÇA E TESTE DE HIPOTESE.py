@@ -1,280 +1,323 @@
-import streamlit as st
-import pandas as pd
 import numpy as np
-import matplotlib.pyplot as plt
-import seaborn as sns
+import pandas as pd
+import streamlit as st
 from scipy import stats
-from PIL import Image
-import math
-import statsmodels.api as sm
 from statsmodels.stats.multicomp import pairwise_tukeyhsd
+from statsmodels.stats.multitest import multipletests
 
-# Configurando a página
-st.set_page_config(
-    page_title="Intervalo de Confiança e Teste de Hipótese", 
-    layout="wide",
-    page_icon="./favicon_io/favicon.ico"
+from analises import comparar, finitos, ic_media, ic_por_desenho, pares_por_id
+from interface import (
+    CIANO,
+    ajuda,
+    configurar_pagina,
+    dados,
+    eixo,
+    medida,
+    metadados,
+    nova_figura,
+    resultado,
 )
 
-#Adicionando CSS para ajustar o tamanho dos botões
-with open("css/estilo.css") as f:
-    st.markdown(f"<style>{f.read()}</style>", unsafe_allow_html=True)
 
-# Verifica se o arquivo foi carregado na sessão
-if 'arquivo' in st.session_state:
-    arquivo = st.session_state['arquivo']
-else:
-    st.error("Nenhum arquivo foi carregado. Por favor, volte à página 1 e carregue um arquivo.")
+configurar_pagina("Inferência")
+estudo, nome, df = dados("Inferência")
+m = medida(estudo)
+grupo = estudo["meta"]["grupo"]
+confianca = st.selectbox("Nível de confiança", [90, 95, 99], index=1)
+nivel = confianca / 100
+analise = st.radio(
+    "Pergunta de pesquisa",
+    ["Estimar a média", "Comparar dois grupos", "Comparar vários grupos"],
+    horizontal=True,
+)
+st.caption(eixo(estudo, m))
+historico = estudo["bases"][nome]["historico"]
+complexo = any(h.get("método") in ("Por conglomerados", "Estratificada") for h in historico)
+unidade = st.text_input(
+    "Unidade experimental",
+    placeholder="Ex.: participante, lote ou cultura independente",
+    help="Identifique o que constitui uma observação independente no estudo.",
+)
+if not unidade.strip():
+    st.info("Identifique a unidade experimental para interpretar a incerteza.")
     st.stop()
-
-logo_udf = Image.open("logo_udf_online_branco.png")
-st.sidebar.image(logo_udf, use_column_width=True)
-#st.sidebar.markdown("Centro Universitário do Distrito Federal")
-st.sidebar.markdown(
-    "<hr style='border: 1px solid cyan;'>",
-    unsafe_allow_html=True
+rotulo = eixo(estudo, m)
+meta = metadados(
+    estudo, nome, medida=m, unidade_experimental=unidade, confiança=confianca, pergunta=analise
 )
-logo_fap = Image.open("fap.jpg")
-st.sidebar.image(logo_fap, use_column_width=True)
+ids = estudo["meta"].get("identificador")
+if ids:
+    st.caption(
+        f"Identificador {ids} · {len(df)} linhas · {df[ids].nunique()} unidades distintas · {df[ids].isna().sum()} IDs ausentes"
+    )
+meta["identificador"] = ids
 
 
-# Supondo que as amostras já foram salvas na sessão
-base_completa = st.session_state.get('arquivo', pd.DataFrame())
-amostra_simples = st.session_state.get('amostra_simples', pd.DataFrame())
-amostra_sistematica = st.session_state.get('amostra_sistematica', pd.DataFrame())
-amostra_grupos = st.session_state.get('amostra_grupos', pd.DataFrame())
-amostra_estratificada = st.session_state.get('amostra_estratificada', pd.DataFrame())
+def verificar_independencia(bloco):
+    if ids and (bloco[ids].isna().any() or bloco[ids].duplicated().any()):
+        raise ValueError(
+            "Há identificadores repetidos ou ausentes na seleção. Confira as réplicas, agregue por unidade ou use o teste pareado quando apropriado."
+        )
 
 
-# Página 6 - Intervalo de Confiança e Teste de Hipótese
-
-# Lista de amostras para seleção
-amostras = {
-    "Base Completa": base_completa,
-    "Amostra Simples": amostra_simples,
-    "Amostra Sistemática": amostra_sistematica,
-    "Amostra por Grupos": amostra_grupos,
-    "Amostra Estratificada": amostra_estratificada
-}
-
-st.title("INTERVALO DE CONFIANÇA E TESTE DE HIPÓTESE")
-st.subheader("Selecione a base no barra lateral para visualizar as amostras disponíveis para o teste de hipótese e o intervalo de confiança.")
-
-info_placeholder = st.empty()
-
-# Selecionar amostra
-base_selecionada_key = st.sidebar.selectbox("Selecione a Base:", list(amostras.keys()))
-amostra_selecionada = amostras[base_selecionada_key]
-
-# Sidebar para selecionar a coluna de amostra
-amostra_coluna = st.sidebar.selectbox("Selecione a Amostra", amostra_selecionada.columns[1:], index=0)
-
-# Sidebar para selecionar o tipo de célula
-tipos_de_celula = amostra_selecionada["Tipo de Célula"].unique()
-#tipo_de_celula_selecionado = st.sidebar.selectbox("Selecione o Tipo de Célula", tipos_de_celula)
-
-st.header(f"Tabela selecionada: {base_selecionada_key}. ")
-st.header(f"Nº de linhas e colunas {amostra_selecionada.shape}")
-
-# Mostrar a tabela selecionada no sidebar
-info_placeholder.write(amostra_selecionada)
-
-# SEPARANDO O TÍTULO E O SUBTÍTULO COM UMA LINHA
-st.markdown(
-    "<hr style='border: 1px solid cyan;'>",
-    unsafe_allow_html=True
-)
-
-# Intervalo de Confiança
-
-# Função para o usuário selecionar o valor de alpha
-def alpha():
-    alpha = st.number_input("Digite o valor de alpha", min_value=0.01, max_value=0.1, value=0.05, step=0.01)
-    return alpha
-
-# Função para calcular o intervalo de confiança
-def intervalo_de_confianca(amostra, alpha):
-    media = amostra.mean()
-    desvio_padrao = amostra.std()
-    n = len(amostra)
-    z = stats.norm.ppf(1 - alpha / 2)
-    erro_padrao = desvio_padrao / math.sqrt(n)
-    margem_de_erro = z * erro_padrao
-    inferior = media - margem_de_erro
-    superior = media + margem_de_erro
-    return inferior, superior
-
-# Imprimindo o intervalo de confiança
-st.title("Intervalo de Confiança e Teste T ou Z de Student")
-
-# Colocando o intervalo de confiança no sidebar
-
-col1, col2, col3 = st.columns(3)
-with col1:
-    alpha = alpha()
-inferior_1, superior_1 = intervalo_de_confianca(amostra_selecionada[amostra_coluna], alpha)
-
-
-# INTERVALO DE CONFIANÇA COM SCIPY
-# Função para calcular o intervalo de confiança com scipy
-def intervalo_de_confianca_scipy(amostra, alpha):
-    inferior, superior = stats.norm.interval(1 - alpha, loc=amostra.mean(), scale=amostra.std())
-    return inferior, superior
-
-# Colocando o intervalo de confiança no sidebar
-inferior, superior = intervalo_de_confianca_scipy(amostra_selecionada[amostra_coluna], alpha)
-
-# Função para criar um card
-def create_card(title, value, description):
-    card_html = f"""
-    <div style='display: flex; flex-direction: column; align-items: center; justify-content: center; 
-                border: 1px solid #e6e6e6; border-radius: 10px; padding: 10px; margin: 10px; 
-                box-shadow: 0 4px 8px rgba(0,0,0,0.1); background-color: white; width: 250px;'>
-        <h3 style='margin: 0; color: #4CAF50;'>{title}</h3>
-        <h2 style='margin: 10px 0; color: #333;'>{value}</h2>
-        <p style='margin: 0; color: #666;'>{description}</p>
-    </div>
-    """
-    return card_html
-
-# Criando a função para o teste T de Student
-def teste_t_student(amostra_1, amostra_2, alpha):
-    stat, p_value = stats.ttest_ind(amostra_1, amostra_2)
-    return stat, p_value
-
-# Criando a função para teste de hipótese Z
-def teste_hipotese_z(amostra_1, amostra_2, alpha):
-    n1 = len(amostra_1)
-    n2 = len(amostra_2)
-    media_1 = amostra_1.mean()
-    media_2 = amostra_2.mean()
-    variancia_1 = amostra_1.var()
-    variancia_2 = amostra_2.var()
-    
-    # Estatística Z
-    z = (media_1 - media_2) / np.sqrt((variancia_1 / n1) + (variancia_2 / n2))
-    p_value = stats.norm.sf(abs(z)) * 2  # P-value bilateral
-    return z, p_value
-
-# Selecionando dois tipos de células para comparação
-
-
-with col2:
-    tipo_1 = st.selectbox("Selecione o primeiro tipo de célula para comparação", tipos_de_celula)
-with col3:
-    tipo_2 = st.selectbox("Selecione o segundo tipo de célula para comparação", [tipo for tipo in tipos_de_celula if tipo != tipo_1])
-
-
-# Filtrando os dados para cada tipo de célula
-amostra_1 = amostra_selecionada[amostra_selecionada["Tipo de Célula"] == tipo_1][amostra_coluna]
-amostra_2 = amostra_selecionada[amostra_selecionada["Tipo de Célula"] == tipo_2][amostra_coluna]
-
-# Calculando os resultados dos testes
-stat_t, p_value_t = teste_t_student(amostra_1, amostra_2, alpha)
-z_stat, p_value_z = teste_hipotese_z(amostra_1, amostra_2, alpha)
-
-col1, col2, col3 = st.columns(3)
-
-# Imprimindo o intervalo de confiança com Scipy em um card
-st.markdown("<div style='display: flex; justify-content: center; flex-wrap: wrap;'>", unsafe_allow_html=True)
-intervalo_conf = f"{inferior_1:.2f} - {superior_1:.2f}"
-
-with col1:
-    st.markdown(create_card("Intervalo de Confiança", intervalo_conf, f"Intervalo de confiança para alpha={alpha}"), unsafe_allow_html=True)
-    st.markdown("</div>", unsafe_allow_html=True)
-
-# Imprimindo o intervalo de confiança com Scipy em um card
-st.markdown("<div style='display: flex; justify-content: center; flex-wrap: wrap;'>", unsafe_allow_html=True)
-intervalo_conf = f"{inferior:.2f} - {superior:.2f}"
-
-with col2:
-    st.markdown(create_card("Intervalo de Confiança (Scipy)", intervalo_conf, f"Intervalo de confiança para alpha={alpha}"), unsafe_allow_html=True)
-    st.markdown("</div>", unsafe_allow_html=True)
-
-
-
-with col3:
-    if amostra_selecionada.shape[0] < 30:
-        # Imprimindo o resultado do Teste T de Student em um card
-        stat_t_str = f"Stat: {stat_t:.2f}"
-        p_value_t_str = f"P-Value: {p_value_t:.4f}"
-
-        st.markdown(create_card("Teste T de Student", stat_t_str, p_value_t_str), unsafe_allow_html=True)
-        st.markdown("</div>", unsafe_allow_html=True)
-
+try:
+    if complexo:
+        meta["população-alvo"] = "População finita de origem"
+        if analise != "Estimar a média" or len(historico) != 1:
+            st.info(
+                "Para este desenho, o estimador disponível é a média populacional após um único sorteio. Os contrastes t e a ANOVA desta tela pressupõem unidades independentes."
+            )
+            st.stop()
+        desenho = historico[0]
+        populacao = estudo["bases"][desenho["origem"]]["df"]
+        res = ic_por_desenho(populacao, df, m, desenho, nivel)
+        st.subheader(f"Média populacional · {rotulo}")
+        st.write(
+            f"Estimativa {res['Média']:.5g} · IC aproximado de {confianca}% entre {res['IC inferior']:.5g} e {res['IC superior']:.5g}"
+        )
+        ajuda(
+            "A média estratificada pondera os estratos pelo tamanho na população. Para conglomerados selecionados com igual probabilidade, o total estimado é dividido pelo tamanho conhecido da população. O erro inclui a correção para população finita."
+        )
+        resultado(
+            pd.DataFrame([res]),
+            {**meta, "método": desenho["método"], "população": len(populacao)},
+            "ic_desenho",
+        )
+        st.stop()
+    if analise == "Estimar a média":
+        escolha = (
+            st.selectbox(
+                "Grupo",
+                [None, *df[grupo].dropna().unique()],
+                format_func=lambda v: "Todas as observações" if v is None else str(v),
+            )
+            if grupo is not None
+            else None
+        )
+        valores = df[m] if escolha is None else df.loc[df[grupo] == escolha, m]
+        populacao_alvo = st.radio(
+            "População-alvo", ["População mais ampla", "População finita de origem"], horizontal=True
+        )
+        meta["população-alvo"] = populacao_alvo
+        verificar_independencia(df if escolha is None else df.loc[df[grupo] == escolha])
+        sistematica = any(h.get("método") == "Sistemática" for h in historico)
+        if sistematica:
+            st.info(
+                "Um único início sistemático não permite estimar a variância entre inícios. A interpretação para uma população mais ampla pressupõe ordem compatível com independência e ausência de periodicidade."
+            )
+            meta["ordem_sistematica"] = "Um início; verificar independência e periodicidade"
+        metodo_ic = "IC t bilateral da média"
+        if populacao_alvo == "População finita de origem":
+            original = estudo["bases"]["Original"]["df"]
+            universo = original if escolha is None else original.loc[original[grupo] == escolha]
+            N = int(universo[m].count())
+            validos = finitos(valores)
+            n = len(validos)
+            if n == 0:
+                raise ValueError("Não há observações válidas para a média.")
+            res = {"Média": validos.mean(), "N": n}
+            meta["N da população com medida"] = N
+            if nome == "Original" or (
+                len(historico) == 1
+                and historico[0].get("método") in ("Sistemática", "Aleatória simples")
+                and n == N
+            ):
+                res["IC inferior"] = res["IC superior"] = res["Média"]
+                metodo_ic = "Censo dos valores observados"
+            elif len(historico) == 1 and historico[0].get("método") == "Aleatória simples":
+                res = ic_media(valores, nivel)
+                margem = (res["IC superior"] - res["Média"]) * np.sqrt(1 - n / N)
+                res["IC inferior"], res["IC superior"] = res["Média"] - margem, res["Média"] + margem
+                metodo_ic = "IC t aproximado com correção para população finita"
+            else:
+                st.write(f"Média observada: {res['Média']:.5g} · n = {n}")
+                resultado(
+                    pd.DataFrame([{"Média observada": res["Média"], "N observado": n}]),
+                    {**meta, "método": "Descritivo; variância do desenho indisponível"},
+                    "media_observada",
+                )
+                st.stop()
+        else:
+            res = ic_media(valores, nivel)
+        st.caption(metodo_ic)
+        st.subheader(f"Média de {rotulo}")
+        st.write(
+            f"Média {res['Média']:.5g} · IC {confianca}% de {res['IC inferior']:.5g} a {res['IC superior']:.5g} · n = {res['N']}"
+        )
+        ajuda(
+            "No censo, os limites coincidem com a média dos valores observados. Para o IC t, a margem é t crítico × desvio-padrão amostral / √n, com n − 1 graus de liberdade. Pressupõe observações independentes e distribuição aproximadamente normal da média. Valores ausentes são excluídos."
+        )
+        resultado(pd.DataFrame([res]), {**meta, "método": metodo_ic, "grupo": escolha}, "ic_media")
     else:
-        z_stat_str = f"Z-Stat: {z_stat:.2f}"
-        p_value_z_str = f"P-Value: {p_value_z:.4f}"
-
-        st.markdown(create_card("Teste de Hipótese Z", z_stat_str, p_value_z_str), unsafe_allow_html=True)
-        st.markdown("</div>", unsafe_allow_html=True)
-
-
-# Mostra os resultados dos testes na tela
-st.subheader("Visualização dos Dados")
-st.write(f"Comparação entre as amostras do tipo de célula '{tipo_1}' e '{tipo_2}' na coluna '{amostra_coluna}'.")
-
-# Plotando os gráficos de boxplot e histograma para as amostras
-fig, ax = plt.subplots(1, 2, figsize=(14, 6))
-
-# Gráfico de boxplot
-sns.boxplot(data=amostra_selecionada[amostra_selecionada["Tipo de Célula"].isin([tipo_1, tipo_2])], x="Tipo de Célula", y=amostra_coluna, ax=ax[0])
-ax[0].set_title("Boxplot")
-
-# Gráfico de histograma
-sns.histplot(amostra_1, color='blue', kde=True, label=tipo_1, ax=ax[1])
-sns.histplot(amostra_2, color='green', kde=True, label=tipo_2, ax=ax[1])
-ax[1].legend(title="Tipo de Célula")
-ax[1].set_title("Histograma")
-
-st.pyplot(fig)
-
-
-
-
-# TESTE DE HIPOTESE ANOVA!!
-
-def teste_de_hipotese_anova_todos(dados_filtrados, amostra_coluna):
-    p_values = {}
-    tipos_de_celula = dados_filtrados["Tipo de Célula"].unique()
-
-    for tipo in tipos_de_celula:
-        grupo_1 = dados_filtrados[dados_filtrados["Tipo de Célula"] == tipo][amostra_coluna]
-        grupo_2 = dados_filtrados[dados_filtrados["Tipo de Célula"] != tipo][amostra_coluna]
-        _, p_value = stats.f_oneway(grupo_1, grupo_2)
-        p_values[tipo] = p_value
-    
-    return p_values
-
-# Calculando os p-valores para todos os tipos de células
-p_values_anova = teste_de_hipotese_anova_todos(amostra_selecionada, amostra_coluna)
-
-# Criando um DataFrame para exibir os resultados
-resultados_anova = pd.DataFrame(list(p_values_anova.items()), columns=["Tipo de Célula", "P-VALOR ANOVA"]).sort_values(by="P-VALOR ANOVA")
-
-# Exibindo a tabela com os p-valores ANOVA
-
-# Separando o título e o subtítulo com uma linha
-st.markdown("<hr style='border: 1px solid cyan;'>", unsafe_allow_html=True)
-st.title(f"Resultados do teste de hipótese ANOVA: {amostra_coluna}")
-st.table(resultados_anova)
-
-
-# Separando o título e o subtítulo com uma linha
-st.markdown("<hr style='border: 1px solid cyan;'>", unsafe_allow_html=True)
-
-# Função para o teste de Tukey
-def teste_de_tukey(amostra_selecionada, amostra_coluna, alpha):
-    tukey_result = pairwise_tukeyhsd(endog=amostra_selecionada[amostra_coluna], groups=amostra_selecionada['Tipo de Célula'], alpha=alpha)
-    return tukey_result
-
-# Calculando o resultado do teste de Tukey
-tukey_result = teste_de_tukey(amostra_selecionada, amostra_coluna, alpha)
-
-# Imprimindo o resultado do teste de Tukey
-st.title(f"Resultados do teste de Tukey: {amostra_coluna}")
-st.text(tukey_result)
-
-# Separando o título e o subtítulo com uma linha
-st.markdown("<hr style='border: 1px solid cyan;'>", unsafe_allow_html=True)
-
+        if grupo is None or df[grupo].nunique() < 2:
+            st.info(
+                "Esta comparação exige uma coluna de grupo com duas ou mais categorias. Confira o mapeamento na Base."
+            )
+            st.stop()
+        grupos = list(df[grupo].dropna().unique())
+        if analise == "Comparar dois grupos":
+            metodo = st.selectbox(
+                "Desenho e método",
+                [
+                    "Welch independente",
+                    "t pareado",
+                    "t com variâncias iguais",
+                    "Z com desvios populacionais conhecidos",
+                ],
+            )
+            a, b = st.columns(2)
+            ga = a.selectbox("Grupo A", grupos)
+            gb = b.selectbox("Grupo B", [g for g in grupos if g != ga])
+            va, vb = df.loc[df[grupo] == ga, m], df.loc[df[grupo] == gb, m]
+            chave, sigmas = None, None
+            if metodo != "t pareado":
+                verificar_independencia(df[df[grupo].isin([ga, gb])])
+            if metodo == "t pareado":
+                opcoes_id = [c for c in df.columns if c not in (grupo, m)]
+                if not opcoes_id:
+                    st.info(
+                        "O teste pareado requer uma coluna que identifique a mesma unidade nas duas condições."
+                    )
+                    st.stop()
+                chave = st.selectbox(
+                    "Identificador de pareamento",
+                    opcoes_id,
+                    index=opcoes_id.index(ids) if ids in opcoes_id else 0,
+                )
+                va, vb = pares_por_id(df, grupo, m, chave, ga, gb)
+            if metodo.startswith("Z "):
+                sigmas = (
+                    a.number_input("DP populacional de A", min_value=0.0, value=0.0),
+                    b.number_input("DP populacional de B", min_value=0.0, value=0.0),
+                )
+            res = comparar(va, vb, nivel, metodo, sigmas)
+            st.subheader(f"{ga} − {gb} · {rotulo}")
+            st.write(
+                f"Diferença de médias {res['Diferença A − B']:.5g} · IC {confianca}% de {res['IC inferior']:.5g} a {res['IC superior']:.5g} · p = {res['p']:.4g}"
+            )
+            st.caption(f"{metodo} · {ga}: n = {res['N A']} · {gb}: n = {res['N B']}")
+            ajuda(
+                "O contraste bilateral usa A menos B. Welch permite variâncias diferentes entre grupos independentes. No pareamento, apenas pares completos da mesma unidade entram na comparação. Interprete a magnitude e o intervalo na unidade da medida."
+            )
+            if chave:
+                pares = pd.concat([va, vb], axis=1).dropna()
+                va, vb = pares.iloc[:, 0], pares.iloc[:, 1]
+            fig, ax = nova_figura(f"{m} por grupo", grupo, rotulo)
+            ax.boxplot(
+                [finitos(va), finitos(vb)],
+                labels=[str(ga), str(gb)],
+                patch_artist=True,
+                boxprops={"facecolor": CIANO},
+                medianprops={"color": "#102022"},
+                whiskerprops={"color": "white"},
+                capprops={"color": "white"},
+                flierprops={"markeredgecolor": CIANO},
+            )
+            resultado(
+                pd.DataFrame([res]),
+                {**meta, "método": metodo, "A": ga, "B": gb, "ID": chave, "DP conhecidos": sigmas},
+                "contraste",
+                fig,
+            )
+        else:
+            ajuda(
+                "A ANOVA de um fator testa a igualdade de todas as médias. Pressupõe unidades independentes, resíduos aproximadamente normais e variâncias semelhantes. Tukey apresenta contrastes par a par com ajuste familiar para comparações múltiplas."
+            )
+            st.caption(
+                f"{len(grupos)} grupos na base · {len(grupos)*(len(grupos)-1)//2:,} pares possíveis. Selecione até 24 grupos por análise."
+            )
+            grupos = st.multiselect(
+                "Grupos da ANOVA", grupos, default=grupos if len(grupos) <= 24 else [], max_selections=24
+            )
+            verificar_independencia(df[df[grupo].isin(grupos)])
+            st.caption(f"Seleção atual · {len(grupos)*(len(grupos)-1)//2} comparações par a par.")
+            if len(grupos) < 2:
+                raise ValueError("Selecione ao menos dois grupos.")
+            arrays = [finitos(df.loc[df[grupo] == g, m]) for g in grupos]
+            if min(map(len, arrays)) == 0 or all(x.nunique() <= 1 for x in arrays):
+                raise ValueError(
+                    "Cada grupo precisa de observações válidas, com variação dentro de ao menos um grupo."
+                )
+            if min(map(len, arrays)) == 1:
+                st.caption(
+                    "Há grupo com uma única observação. A variância residual é estimada em conjunto pelas réplicas dos demais grupos."
+                )
+            teste = stats.f_oneway(*arrays)
+            st.subheader(f"ANOVA global · {rotulo}")
+            st.write(f"{len(grupos)} grupos · F = {teste.statistic:.5g} · p = {teste.pvalue:.4g}")
+            resultado(
+                pd.DataFrame(
+                    [
+                        {
+                            "F": teste.statistic,
+                            "p global": teste.pvalue,
+                            "gl entre": len(grupos) - 1,
+                            "gl dentro": sum(map(len, arrays)) - len(grupos),
+                        }
+                    ]
+                ),
+                {
+                    **meta,
+                    "método": "ANOVA de um fator",
+                    "N por grupo": {str(g): len(x) for g, x in zip(grupos, arrays)},
+                },
+                "anova",
+            )
+            if st.toggle("Ver comparações múltiplas de Tukey"):
+                tk = pairwise_tukeyhsd(
+                    np.concatenate(arrays),
+                    np.repeat(np.arange(len(grupos)), [len(x) for x in arrays]),
+                    alpha=1 - nivel,
+                )
+                i, j = np.triu_indices(len(grupos), 1)
+                pares = pd.DataFrame(
+                    {
+                        "Grupo A": [grupos[k] for k in i],
+                        "Grupo B": [grupos[k] for k in j],
+                        "Diferença B − A": tk.meandiffs,
+                        "IC inferior": tk.confint[:, 0],
+                        "IC superior": tk.confint[:, 1],
+                        "p ajustado": tk.pvalues,
+                    }
+                )
+                resultado(
+                    pares,
+                    {
+                        **meta,
+                        "método": "Tukey HSD",
+                        "grupos": grupos,
+                        "ajuste": "simultâneo para todos os pares",
+                    },
+                    "tukey",
+                )
+            if st.toggle("Contrastar cada grupo com os demais reunidos"):
+                st.caption(
+                    "Cada contraste estima a diferença entre uma categoria e as observações das outras categorias selecionadas, reunidas nas proporções observadas. Os p-valores recebem ajuste de Holm; os ICs são individuais."
+                )
+                linhas = []
+                for i, g in enumerate(grupos):
+                    restante = pd.concat([x for j, x in enumerate(arrays) if j != i])
+                    try:
+                        contraste = comparar(arrays[i], restante, nivel, "Welch independente")
+                    except ValueError as erro:
+                        linhas.append({"Grupo": g, "Observação": str(erro)})
+                    else:
+                        linhas.append({"Grupo": g, **contraste})
+                tabela = pd.DataFrame(linhas)
+                if "p" in tabela:
+                    calculados = tabela["p"].notna()
+                    tabela.loc[calculados, "p ajustado (Holm)"] = multipletests(
+                        tabela.loc[calculados, "p"], method="holm"
+                    )[1]
+                resultado(
+                    tabela,
+                    {
+                        **meta,
+                        "método": "Welch: grupo contra os demais",
+                        "grupos": grupos,
+                        "ajuste": "Holm nos contrastes estimáveis",
+                    },
+                    "grupo_demais",
+                )
+except ValueError as erro:
+    st.warning(str(erro))

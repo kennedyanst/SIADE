@@ -1,9 +1,8 @@
-streamlit
-pandas
-openpyxl
-numpy
-matplotlib
-seaborn
-scipy
-statsmodels
-networkx
+streamlit==1.64.0
+pandas==2.3.3
+openpyxl==3.1.5
+numpy==1.26.4
+matplotlib==3.8.4
+scipy==1.13.0
+statsmodels==0.14.2
+networkx==3.3

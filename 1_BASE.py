@@ -1,146 +1,256 @@
-# Importando as Bibliotecas
+from hashlib import sha256
+from xml.etree.ElementTree import ParseError
+from zipfile import BadZipFile
 
+import pandas as pd
 import streamlit as st
-import pandas as pd
-from PIL import Image
-import pandas as pd
-import numpy as np
-import matplotlib.pyplot as plt
-import csv
+from openpyxl.utils.exceptions import InvalidFileException
 
-
-# Configurando a página
-st.set_page_config(
-    page_title="Início", 
-    layout="wide",
-    page_icon="./favicon_io/favicon.ico"
-
-    )
-
-#Adicionando CSS para ajustar o tamanho dos botões
-with open("css/estilo.css") as f:
-    st.markdown(f"<style>{f.read()}</style>", unsafe_allow_html=True)
-
-
-# Criando a página
-logo_udf = Image.open("logo_udf_online_branco.png")
-st.sidebar.image(logo_udf, use_column_width=True)
-#st.sidebar.markdown("Centro Universitário do Distrito Federal")
-st.sidebar.markdown(
-    "<hr style='border: 1px solid cyan;'>",
-    unsafe_allow_html=True
+from importacao import (
+    CSV_MB,
+    XLSX_MB,
+    abas_excel,
+    converter,
+    exemplo_publico,
+    ler_tabela,
+    separador_sugerido,
 )
-logo_fap = Image.open("fap.jpg")
-st.sidebar.image(logo_fap, use_column_width=True)
-
-st.markdown("Curso de Biomedicina - Centro Universitário do Distrito Federal (UDF).")
-st.markdown("Projeto: Análise de Bases de Dados Genômicos e Desenvolvimento de Ferramentas  Computacionais Para as Ciências Biomédicas.")
-st.markdown("Orientador: Prof. Dr. Adriano Rios da Silva Santana Leite.")
-st.markdown("Bolsista: Kennedy Anderson Nascimento Santos.")
-st.markdown("Data do Projeto: 01/10/2023 - 01/10/2024.")
-
-#TÍTULO
-st.title("S.I.A.D.E - Sistema de Análise de Dados e Estatística")
-
-# Descrição
-st.header("Baseado na atual demanda acadêmica para validação de dados estatístico, o S.I.A.D.E foi desenvolvido para facilitar a análise de dados de forma rápida e eficiente. Onde o usuário poderá carregar um arquivo de dados e visualizar informações estatísticas sobre o mesmo de forma fácil e rápida, visando comprovar suas hipoteses ou apenas visualizar seus dados de estudo.")
-
-st.header("Este projeto de iniciação cientifica é um esforço colaborativo entre o Centro Universitário do Distrito Federal (UDF) e a Fundação de Apoio à Pesquisa do Distrito Federal (FAPDF) para auxiliar os estudantes e pesquisadores na análise de dados biomédicos e de outros campos onde se mostrar necessário a aplicação de tecnicas estatísticas.")
-
-st.header("Em primeiro momento, o usuário poderá ter acesso a diferentes tecnicas de amostragem, visualização de dados e estatística descritiva. Posteriormente, o sistema será atualizado com novas funcionalidades, como análise de correlação, regressão, entre outras. Além disso, o sistema também contará com uma interface gráfica para análise genômica mais aprofundado de arquivos FASTA. Atualmente o sistema conta com uma análise de proteina mais superficial, onde o usuário poderá inserir uma sequência de aminoácidos e obter informações sobre a mesma..")
-
-st.header("O modelo de tabela deve ser o seguinte:")
-
-# Exemplo de tabela no modelo especificado
-data = {
-    'Tipo de Célula': ['A', 'B', 'C', 'D'],
-    'Amostra 1': [10, 20, 30, 40],
-    'Amostra 2': [5.5, 15.5, 25.5, 35.5],
-    'Amostra 3': [100, 200, 300, 400],
-    'Amostra 4': [50, 150, 250, 350],
-    'Amostra 5': [25, 75, 125, 175],
-    'Amostra 6': [12.5, 37.5, 62.5, 87.5],
-    'Amostra 7': [15, 45, 75, 105],
-    'Amostra 8': [7.5, 22.5, 37.5, 52.5],
-    'Amostra 9': [3.75, 11.25, 18.75, 26.25],
-    'Amostra 10': [1.875, 5.625, 9.375, 13.125]
-}
-
-df = pd.DataFrame(data)
-
-# Exibindo a tabela de exemplo
-st.markdown("### Exemplo de Tabela:")
-st.write(df)
-         
-
-# Botão para selecionar um arquivo excel
-st.markdown('<h2>Carregue uma base em formato excel (.xlsx) ou csv (.csv).</h2>', unsafe_allow_html=True)
-
-st.markdown('Arquivo CSV precisam ter o separador "," e o encoding "UTF-8".')
+from interface import (
+    configurar_pagina,
+    gerenciar_estudo,
+    instalar_base,
+    link,
+    metadados,
+    resultado,
+    sobre,
+    trilha,
+    aviso_dados,
+)
 
 
+configurar_pagina("Base de dados")
+estado = st.session_state
+estado.setdefault("etapa", 1)
 
-# Função para selecionar o arquivo
-def selecionar_arquivo():
-    arquivo = st.file_uploader("Escolha um arquivo Excel ou CSV.", type=["xlsx", "csv"], key="file_uploader")
+
+def preparar(nome, conteudo, exemplo=False):
+    estado.pendente = {"nome": nome, "conteudo": conteudo, "exemplo": exemplo}
+    estado.etapa = 2
+    st.rerun()
+
+
+def receber_planilha():
+    arquivo = estado.get("envio_planilha")
     if arquivo is not None:
-        if arquivo.name.endswith('.xlsx'):
-            planilha = pd.ExcelFile(arquivo)
-            st.write("Planilhas disponíveis:")
-            for sheet in planilha.sheet_names:
-                st.write(f"- {sheet}")
-            sheet = st.selectbox("Selecione a planilha", planilha.sheet_names)
-            df = planilha.parse(sheet)
-        elif arquivo.name.endswith('.csv'):
-            df = pd.read_csv(arquivo)
-        st.session_state['arquivo'] = df
-        st.write(df)
+        estado.pendente = {"nome": arquivo.name, "conteudo": arquivo.getvalue(), "exemplo": False}
+        estado.etapa = 2
+
+
+def origem():
+    st.title("Escolha a origem dos dados")
+    st.write("Importe sua planilha ou explore uma base de exemplo.")
+    principal, exemplo = st.columns([1.15, 1])
+    with principal.container(border=True, key="importar"):
+        st.subheader("Importar planilha")
+        aviso_dados()
+        st.caption(
+            f"CSV até {CSV_MB} MiB · Excel até {XLSX_MB} MiB · 100 mil linhas, 120 colunas e 600 mil células."
+        )
+        st.file_uploader(
+            "Selecionar arquivo CSV ou XLSX",
+            type=["csv", "xlsx"],
+            max_upload_size=CSV_MB,
+            label_visibility="collapsed",
+            key="envio_planilha",
+            on_change=receber_planilha,
+        )
+    with exemplo.container(border=True, key="exemplo"):
+        st.subheader("Base de exemplo")
+        st.caption("Prévia de dados didáticos · células brancas")
+        exemplo_df = exemplo_publico()
+        st.dataframe(exemplo_df.head(4), hide_index=True, width="stretch")
+        if st.button("Usar base de exemplo", width="stretch"):
+            preparar("celulas_sinteticas.csv", exemplo_df.to_csv(index=False).encode(), True)
+    link("Genômica", "Analisar arquivo FASTA →")
+    link("Bioinformática", "Explorar testes múltiplos →")
+    if "estudo" in estado and st.button("Voltar à base em uso"):
+        estado.etapa = 3
+        st.rerun()
+
+
+def conferir():
+    st.title("Confira a importação")
+    pendente = estado.pendente
+    nome, bruto = pendente["nome"], pendente["conteudo"]
+    st.write(nome)
+    if st.button("Escolher outra origem"):
+        estado.etapa = 1
+        estado.pop("pendente", None)
+        st.rerun()
+    sep = separador_sugerido(bruto)
+    aba = None
+    codificacao = "utf-8-sig"
+    a, b, c = st.columns(3)
+    opcoes = {",": "Vírgula", ";": "Ponto e vírgula", "\t": "Tabulação", "|": "Barra vertical"}
+    try:
+        if nome.lower().endswith(".xlsx"):
+            if "abas" not in pendente:
+                pendente["abas"] = abas_excel(bruto)
+            aba = a.selectbox("Aba", pendente["abas"])
+        else:
+            sep = a.selectbox(
+                "Separador", list(opcoes), index=list(opcoes).index(sep), format_func=opcoes.get
+            )
+            codificacao = c.selectbox(
+                "Codificação",
+                ["utf-8-sig", "cp1252"],
+                format_func=lambda x: "UTF-8" if x == "utf-8-sig" else "Windows-1252",
+            )
+        decimal = b.selectbox("Decimal", [".", ","], index=int(sep == ";"))
+        chave = (sep, aba, codificacao)
+        if pendente.get("leitura") != chave:
+            pendente["tabela"] = ler_tabela(bruto, nome, sep, decimal, aba, codificacao)
+            pendente["leitura"] = chave
+            pendente.pop("decimal_sugerido", None)
+        df = pendente["tabela"].copy(deep=False)
+    except (
+        ValueError,
+        UnicodeError,
+        OSError,
+        BadZipFile,
+        KeyError,
+        InvalidFileException,
+        ParseError,
+        IndexError,
+    ) as erro:
+        st.error(f"Não foi possível ler a tabela. Confira o formato e os parâmetros. {erro}")
+        return
+    st.caption(f"Primeiras cinco linhas · {len(df)} linhas e {len(df.columns)} colunas")
+    st.dataframe(df.head(), hide_index=True, width="stretch")
+    if pendente.get("decimal_sugerido") != decimal:
+        amostra = df.head(200)
+        pendente["candidatas"] = [
+            c
+            for c in df
+            if amostra[c].notna().any()
+            and converter(amostra[c], decimal).count() == amostra[c].count()
+            and not amostra[c].astype("string").str.match(r"^0[0-9]+$").any()
+        ]
+        pendente["decimal_sugerido"] = decimal
+        pendente["convertidas"] = {}
+    candidatas = pendente["candidatas"]
+    opcoes_id = [None, *df.columns]
+    sugestao_id = next((c for c in df if c.lower() in ("id", "identificador", "id_participante")), None)
+    ident = st.selectbox(
+        "Identificador da unidade experimental",
+        opcoes_id,
+        index=opcoes_id.index(sugestao_id),
+        format_func=lambda v: v if v is not None else "Sem identificador",
+    )
+    grupos = [None, *[c for c in df if c != ident]]
+    sugestao = next((x for x in df if x != ident and x not in candidatas), None)
+    grupo = st.selectbox(
+        "Coluna de grupo",
+        grupos,
+        index=grupos.index(sugestao),
+        format_func=lambda v: v if v is not None else "Sem agrupamento",
+    )
+    disponiveis = [x for x in df if x not in (grupo, ident)]
+    medidas = st.multiselect(
+        "Medidas numéricas", disponiveis, default=[x for x in candidatas if x in disponiveis]
+    )
+    with st.expander("Unidades de medida"):
+        comum = st.text_input("Unidade comum às medidas", placeholder="Ex.: mg/dL")
+        diferentes = st.multiselect("Medidas com outra unidade", medidas)
+        unidades = {m: comum for m in medidas}
+        for m in diferentes:
+            unidades[m] = st.text_input(f"Unidade de {m}", key=f"unidade_{m}")
+    invalidos = 0
+    vazias = []
+    for m in medidas:
+        if m not in pendente["convertidas"]:
+            x = converter(df[m], decimal)
+            pendente["convertidas"][m] = x, int((df[m].notna() & x.isna()).sum()), not x.notna().any()
+        x, falhas, vazia = pendente["convertidas"][m]
+        invalidos += falhas
+        if vazia:
+            vazias.append(m)
+        df[m] = x
+    permitir = True
+    if invalidos:
+        permitir = st.checkbox(f"Tratar {invalidos} valores não numéricos ou infinitos como ausentes")
+    if vazias:
+        st.info("Sem valores numéricos válidos: " + ", ".join(vazias))
+    if st.button(
+        "Confirmar e explorar", type="primary", disabled=not medidas or bool(vazias) or not permitir
+    ):
+        meta = {
+            "arquivo": nome,
+            "origem": "Exemplo didático" if pendente["exemplo"] else "Upload",
+            "sha256": sha256(bruto).hexdigest(),
+            "aba": aba,
+            "decimal": decimal,
+            "separador": sep if aba is None else None,
+            "codificação": codificacao if aba is None else None,
+            "grupo": grupo,
+            "identificador": ident,
+            "medidas": medidas,
+            "unidades": unidades,
+            "valores convertidos em ausentes": invalidos,
+        }
+        instalar_base(df, meta)
+        estado.pop("pendente", None)
+        st.rerun()
+
+
+def explorar():
+    estudo = estado.estudo
+    df = estudo["bases"]["Original"]["df"]
+    st.title("Explore a base importada")
+    st.caption(
+        f"{estudo['meta']['origem']} · {estudo['meta']['arquivo']} · Original · {len(df)} linhas × {len(df.columns)} colunas"
+    )
+    with st.container(horizontal=True):
+        link("Amostragem", "Gerar uma amostra →")
+        link("Posição e dispersão", "Analisar medidas →")
+        if st.button("Trocar de base"):
+            estado.etapa = 1
+            st.rerun()
+    gerenciar_estudo(estudo)
+    visao = st.radio(
+        "Inspeção",
+        ["Primeiras linhas", "Últimas linhas", "Colunas e qualidade", "Resumo numérico"],
+        horizontal=True,
+    )
+    if visao == "Colunas e qualidade":
+        tabela = pd.DataFrame(
+            {
+                "Coluna": df.columns,
+                "Tipo": df.dtypes.astype(str).values,
+                "Ausentes": df.isna().sum().values,
+                "Valores únicos": df.nunique().values,
+            }
+        )
+    elif visao == "Resumo numérico":
+        tabela = df[estudo["meta"]["medidas"]].describe().rename_axis("Estatística").reset_index()
     else:
-        st.write("Nenhum arquivo carregado.")
-
-# Função para carregar novamente um arquivo
-def carregar_novo_arquivo():
-    st.session_state.pop('arquivo')
-    selecionar_arquivo()
-
-# Carregando os dados e matendo o arquivo carregado na sessão / Criando uma função para carregar novo arquivo
-if 'arquivo' not in st.session_state:
-    selecionar_arquivo()
-else:
-    df = st.session_state['arquivo']
-    st.write(df)
-
-    # Função para carregar novo arquivo
-    if st.button("Carregar novo arquivo"):
-        carregar_novo_arquivo()	
+        tabela = df.head(10) if visao == "Primeiras linhas" else df.tail(10)
+    resultado(tabela, metadados(estudo, "Original", inspeção=visao), "base")
 
 
-
-
-# ORGANIZANDO O LAYOUT DOS BOTÕES E CRIANDO A TELA PARA VISUALIZAÇÃO DOS DADOS QUANDO OS BOTÕES FOREM SELECIONADOS
-col1, col2, col3, col4 = st.columns(4)
-
-
-# Espaço reservado para exibir as informações
-info_placeholder = st.empty()
-
-with col1:
-    if st.button("Ver as 10 primeiras linhas"):
-        info_placeholder.write(df.head(10))
-    if st.button("Ver tipos de dados"):
-        info_placeholder.write(df.dtypes)
-with col2:
-    if st.button("Ver as 10 últimas linhas"):
-        info_placeholder.write(df.tail(10))
-    if st.button("Ver estatísticas descritivas"):
-        info_placeholder.write(df.describe())
-with col3:
-    if st.button("Nº de linhas e colunas"):
-        info_placeholder.write(f"O ARQUIVO SELECIONADO TEM {df.shape[0]} LINHAS E {df.shape[1]} COLUNAS")
-    if st.button("Ver colunas"):
-        info_placeholder.write(df.columns)
-with col4:
-    if st.button("Nº de células em branca"):
-        info_placeholder.write(df.isnull().sum())
-    if st.button("Ver valores únicos"):
-        info_placeholder.write(df.nunique())
+with st.container(key="apresentacao"):
+    st.write(
+        "O SIADE é um projeto de iniciação científica em Biomedicina da UDF, com apoio da FAPDF. Ele ajuda estudantes e pesquisadores a explorar dados, comparar amostras e analisar sequências genômicas."
+    )
+    if st.button("Conheça o projeto", type="tertiary"):
+        sobre()
+lateral, conteudo = st.columns([1, 5.5], gap="medium")
+with lateral:
+    trilha(estado.etapa)
+with conteudo:
+    if estado.etapa == 1:
+        origem()
+    elif estado.etapa == 2:
+        conferir()
+    else:
+        explorar()

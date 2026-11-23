@@ -1,0 +1,17 @@
+[server]
+maxUploadSize = 12
+
+[client]
+showErrorDetails = "none"
+showSidebarNavigation = false
+toolbarMode = "minimal"
+
+[theme]
+base = "dark"
+primaryColor = "#32e4df"
+backgroundColor = "#090c0d"
+secondaryBackgroundColor = "#141a1c"
+textColor = "#eef5f4"
+font = "sans-serif"
+linkColor = "#32e4df"
+borderColor = "#354245"

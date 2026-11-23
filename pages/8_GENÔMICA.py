@@ -1,211 +1,113 @@
-import streamlit as st
-import pandas as pd
-from PIL import Image
-from collections import Counter
+from hashlib import sha256
 import networkx as nx
-import matplotlib.pyplot as plt
-import seaborn as sns
 import numpy as np
+import streamlit as st
 
-# Configurando a página
-st.set_page_config(
-    page_title="Genômica", 
-    layout="wide",
-    page_icon="./favicon_io/favicon.ico",
-    initial_sidebar_state= "collapsed"
+from fasta import composicao, registros_fasta
+from interface import aviso_dados, CIANO, ajuda, configurar_pagina, nova_figura, resultado
+
+
+configurar_pagina("Genômica")
+st.write("Explore a composição e a vizinhança de aminoácidos de um registro por vez.")
+aviso_dados()
+st.caption("Até 1 MiB e 500 registros. A leitura descritiva usa a primeira base e o código padrão.")
+arquivo = st.file_uploader("Arquivo de nucleotídeos FASTA", type=["fasta", "fna", "fa"], max_upload_size=1)
+ajuda(
+    "Leitura descritiva a partir da primeira base de cada registro, com o código padrão. A contagem inclui trincas completas. Paradas e trincas ambíguas interrompem a adjacência. O quadro de leitura precisa ser adequado à pergunta do estudo."
 )
-
-# Adicionando CSS para ajustar o tamanho dos botões
-with open("css/estilo.css") as f:
-    st.markdown(f"<style>{f.read()}</style>", unsafe_allow_html=True)
-
-# Criando a página
-logo_udf = Image.open("logo_udf_online_branco.png")
-st.sidebar.image(logo_udf, use_column_width=True)
-st.sidebar.markdown("<hr style='border: 1px solid cyan;'>", unsafe_allow_html=True)
-logo_fap = Image.open("fap.jpg")
-st.sidebar.image(logo_fap, use_column_width=True)
-
-# TÍTULO
-st.title("Análise de Dados Genômicos de Proteínas para arquivos FASTA")
-
-# Descrição
-st.header("Selecione o arquivo FASTA que deseja analisar e obtenha informações sobre a proteína e seus aminoácidos.")
-
-# Entrada para o nome do gene
-gene_name = st.text_input("Digite o nome do gene:")
-
-# Upload do arquivo FASTA
-uploaded_file = st.file_uploader("Carregue o arquivo FASTA", type=["fasta", "fna"])
-
-if uploaded_file is not None:
-    # Função para ler a sequência de DNA de um arquivo FASTA
-    def parse_fasta(file):
-        sequence = ""
-        for line in file:
-            line = line.decode("utf-8")  # Decodifica a linha de bytes para string
-            if not line.startswith(">"):
-                sequence += line.strip()
-        return sequence
-    
-    # Lendo a sequência do arquivo carregado
-    sequence = parse_fasta(uploaded_file)
-    
-    # Exibindo a sequência de nucleotídeos (código genético)
-    st.subheader(f"Código Genético para: {gene_name}")
-    st.text_area("Sequência de Nucleotídeos:", value=sequence, height=150)
-    
-    # Verificação se o usuário digitou o nome do gene
-    if gene_name:
-        # Caminho para salvar o arquivo
-        save_path = f"./{gene_name}.fasta"
-        
-        # Salvando o arquivo
-        with open(save_path, "wb") as f:
-            f.write(uploaded_file.getbuffer())
-        
-        st.success(f"O arquivo foi salvo com o nome: {save_path}")
-        
-        # Dicionário de códons e seus respectivos aminoácidos
-        codon_to_amino_acid = {
-            'UUU': 'Fenilalanina (Phe)', 'UUC': 'Fenilalanina (Phe)',
-            'UUA': 'Leucina (Leu)', 'UUG': 'Leucina (Leu)',
-            'UCU': 'Serina (Ser)', 'UCC': 'Serina (Ser)', 'UCA': 'Serina (Ser)', 'UCG': 'Serina (Ser)',
-            'UAU': 'Tirosina (Tyr)', 'UAC': 'Tirosina (Tyr)',
-            'UAA': 'STOP', 'UAG': 'STOP',
-            'UGU': 'Cisteína (Cys)', 'UGC': 'Cisteína (Cys)',
-            'UGA': 'STOP', 'UGG': 'Triptofano (Trp)',
-            'CUU': 'Leucina (Leu)', 'CUC': 'Leucina (Leu)', 'CUA': 'Leucina (Leu)', 'CUG': 'Leucina (Leu)',
-            'CCU': 'Prolina (Pro)', 'CCC': 'Prolina (Pro)', 'CCA': 'Prolina (Pro)', 'CCG': 'Prolina (Pro)',
-            'CAU': 'Histidina (His)', 'CAC': 'Histidina (His)',
-            'CAA': 'Glutamina (Gln)', 'CAG': 'Glutamina (Gln)',
-            'CGU': 'Arginina (Arg)', 'CGC': 'Arginina (Arg)', 'CGA': 'Arginina (Arg)', 'CGG': 'Arginina (Arg)',
-            'AUU': 'Isoleucina (Ile)', 'AUC': 'Isoleucina (Ile)', 'AUA': 'Isoleucina (Ile)',
-            'AUG': 'Metionina (Met) (START)',
-            'ACU': 'Treonina (Thr)', 'ACC': 'Treonina (Thr)', 'ACA': 'Treonina (Thr)', 'ACG': 'Treonina (Thr)',
-            'AAU': 'Asparagina (Asn)', 'AAC': 'Asparagina (Asn)',
-            'AAA': 'Lisina (Lys)', 'AAG': 'Lisina (Lys)',
-            'AGU': 'Serina (Ser)', 'AGC': 'Serina (Ser)',
-            'AGA': 'Arginina (Arg)', 'AGG': 'Arginina (Arg)',
-            'GUU': 'Valina (Val)', 'GUC': 'Valina (Val)', 'GUA': 'Valina (Val)', 'GUG': 'Valina (Val)',
-            'GCU': 'Alanina (Ala)', 'GCC': 'Alanina (Ala)', 'GCA': 'Alanina (Ala)', 'GCG': 'Alanina (Ala)',
-            'GAU': 'Ácido aspártico (Asp)', 'GAC': 'Ácido aspártico (Asp)',
-            'GAA': 'Ácido glutâmico (Glu)', 'GAG': 'Ácido glutâmico (Glu)',
-            'GGU': 'Glicina (Gly)', 'GGC': 'Glicina (Gly)', 'GGA': 'Glicina (Gly)', 'GGG': 'Glicina (Gly)',
-        }
-
-        # Função para traduzir a sequência de nucleotídeos em aminoácidos
-        def translate_sequence(sequence, codon_to_amino_acid):
-            amino_acid_sequence = []
-            codons_used = []
-            rna_sequence = sequence.replace("T", "U")  # Transcreve DNA para RNA
-            
-            for i in range(0, len(rna_sequence), 3):
-                codon = rna_sequence[i:i+3]
-                if len(codon) == 3:
-                    amino_acid = codon_to_amino_acid.get(codon, "Unknown")
-                    amino_acid_sequence.append(amino_acid)
-                    codons_used.append(codon)
-            
-            return amino_acid_sequence, codons_used
-        
-        # Traduzindo a sequência de nucleotídeos em aminoácidos
-        amino_acid_sequence, codons_used = translate_sequence(sequence, codon_to_amino_acid)
-        
-        # Contando a quantidade de cada aminoácido
-        amino_acid_counts = Counter(amino_acid_sequence)
-        
-        # Criando uma lista de tuplas para armazenar os aminoácidos, códons e suas quantidades
-        data = []
-        for amino_acid, codon in zip(amino_acid_sequence, codons_used):
-            data.append((amino_acid, codon, amino_acid_counts[amino_acid]))
-        
-        # Criando um DataFrame para exibir a tabela
-        df_amino_acids = pd.DataFrame(data, columns=['Aminoácido', 'Códon', 'Quantidade']).drop_duplicates(subset=['Aminoácido']).sort_values(by='Quantidade', ascending=False)
-        
-        # Exibindo a tabela de aminoácidos, códons e suas quantidades
-        st.subheader(f"Tabela de Aminoácidos para: {gene_name} ")
-        st.table(df_amino_acids)
-        
-        # Gráfico de correlação
-        st.subheader(f"Gráfo de Correlação entre Aminoácidos da Proteína: {gene_name}")
-        
-        # Criando um grafo
-        G = nx.Graph()
-        
-        # Adicionando os nós e as conexões (arestas) ao grafo
-        for i in range(len(amino_acid_sequence) - 1):
-            G.add_edge(amino_acid_sequence[i], amino_acid_sequence[i + 1])
-        
-        # Desenhando o grafo
-        pos = nx.spring_layout(G)  # Layout do grafo
-        plt.figure(figsize=(10, 8))
-        nx.draw(G, pos, with_labels=True, node_size=3000, node_color="skyblue", font_size=10, font_weight="bold", edge_color="gray")
-        
-        # Exibindo o grafo no Streamlit
-        st.pyplot(plt)
-
-        def compute_co_occurrence_matrix(amino_acid_sequence):
-            amino_acids = list(set(amino_acid_sequence))
-            matrix = pd.DataFrame(0, index=amino_acids, columns=amino_acids)
-            
-            for i in range(len(amino_acid_sequence) - 1):
-                amino_acid_1 = amino_acid_sequence[i]
-                amino_acid_2 = amino_acid_sequence[i + 1]
-                matrix.at[amino_acid_1, amino_acid_2] += 1
-                matrix.at[amino_acid_2, amino_acid_1] += 1
-    
-            return matrix
-        
-
-        # Calculando a matriz de co-ocorrência
-        co_occurrence_matrix = compute_co_occurrence_matrix(amino_acid_sequence)
-        
-        # Calculando a correlação
-        correlation_matrix = co_occurrence_matrix.corr()
-        
-        # Exibindo a matriz de correlação
-        st.subheader(f"Matriz de Correlação dos Aminoácidos da Proteína: {gene_name}")
-        fig, ax = plt.subplots(figsize=(10, 8))
-        sns.heatmap(correlation_matrix, annot=True, cmap='coolwarm', ax=ax)
-        st.pyplot(fig)
-
-        # Obtendo a matriz de correlação sem os valores 1 (diagonais)
-        correlation_values = correlation_matrix.values
-
-        # Substituindo os valores 1 por NaN para ignorá-los na busca pela maior correlação
-        np.fill_diagonal(correlation_values, np.nan)
-
-        # Encontrando o maior valor de correlação que não seja 1
-        max_correlation_value = np.nanmax(correlation_values)
-
-        # Encontrando a menor correlação (excluindo NaN)
-        min_correlation_value = np.nanmin(correlation_values)
-
-        
-
-        st.write("A matriz de correlação é uma matriz simétrica que mostra a correlação entre os aminoácidos da proteína. "
-                 "Valores próximos de 1 indicam uma forte correlação positiva, enquanto valores próximos de -1 indicam uma forte correlação negativa. ")
-        
-        # Exibindo os valores
-        st.write(f"A maior correlação entre aminoácidos diferentes tem o valor de {max_correlation_value:.2f} e a menor correlação tem o valor de {min_correlation_value:.2f}.")
-        st.write(f" maior correlação ocorre entre os aminoácidos {correlation_matrix.stack().idxmax()} e a menor correlação ocorre entre os aminoácidos {correlation_matrix.stack().idxmin()}.")
-
-                # Seção para selecionar o aminoácido e exibir as correlações
-        st.subheader(f"Correlação dos Aminoácidos para: {gene_name}")
-
-        # Selecionando um aminoácido da lista
-        amino_acid_selected = st.selectbox("Selecione um Aminoácido para ver suas correlações:", list(correlation_matrix.columns))
-
-        # Criando uma tabela com as correlações do aminoácido selecionado
-        correlation_data = correlation_matrix[amino_acid_selected].drop(amino_acid_selected).reset_index()
-        correlation_data.columns = ['Aminoácido', 'Correlação']
-
-        # Ordenando a tabela pela correlação de forma decrescente
-        correlation_data = correlation_data.sort_values(by='Correlação', ascending=False)
-
-        # Exibindo a tabela
-        st.subheader(f"Tabela de Correlação para o Aminoácido: {amino_acid_selected}")
-        st.table(correlation_data)
-    else:
-        st.warning("Por favor, digite o nome do gene.")
+if arquivo is None:
+    st.session_state.pop("leitura_fasta", None)
+    st.stop()
+try:
+    bruto = arquivo.getvalue()
+    chave = sha256(bruto).hexdigest()
+    cache = st.session_state.get("leitura_fasta")
+    if cache is None or cache["chave"] != chave:
+        cache = {"chave": chave, "registros": registros_fasta(bruto)}
+        st.session_state["leitura_fasta"] = cache
+    registros = cache["registros"]
+except (UnicodeError, ValueError) as erro:
+    st.warning(str(erro))
+    st.stop()
+i = st.selectbox(
+    "Registro FASTA", range(len(registros)), format_func=lambda j: f"{j+1} · {registros[j][0]}"
+)
+titulo, seq = registros[i]
+st.caption(
+    f"{arquivo.name} · registro {i+1} de {len(registros)} · {len(seq)} nucleotídeos · {len(seq)%3} bases finais fora de uma trinca"
+)
+with st.expander("Sequência do registro"):
+    st.caption("Prévia dos primeiros 2.000 nucleotídeos")
+    st.code(seq[:2000], wrap_lines=True)
+cab_publico = titulo if st.checkbox("Manter cabeçalho original no arquivo baixado") else f"registro-{i+1}"
+st.download_button(
+    "Baixar registro FASTA",
+    f">{cab_publico}\n{seq}\n",
+    f"registro-{i+1}.fasta",
+    "text/plain",
+    on_click="ignore",
+)
+if cache.get("indice") != i:
+    cache["tabelas"] = composicao(seq)
+    cache["indice"] = i
+tab, viz = cache["tabelas"]
+meta = {
+    "arquivo": arquivo.name,
+    "sha256": chave,
+    "registro": i + 1,
+    "cabeçalho": titulo,
+    "nucleotídeos": len(seq),
+    "código": "padrão",
+    "início da leitura": 1,
+    "bases finais": len(seq) % 3,
+}
+if tab.empty:
+    st.info("O registro tem menos de três bases.")
+    st.stop()
+modo = st.radio("Resultado", ["Composição", "Adjacência", "Correlação dos perfis"], horizontal=True)
+if modo == "Composição":
+    totais = tab.groupby("Aminoácido")["Quantidade"].sum().sort_values()
+    fig, ax = nova_figura("Composição do registro", "Trincas", "")
+    ax.barh(totais.index, totais.values, color=CIANO)
+    resultado(tab, {**meta, "método": "Contagem por aminoácido e códon"}, "composicao", fig)
+elif viz.empty:
+    st.info("O registro não contém pares de aminoácidos adjacentes válidos.")
+elif modo == "Adjacência":
+    fig, ax = nova_figura("Vizinhanças observadas")
+    ax.axis("off")
+    grafo = nx.from_pandas_edgelist(
+        viz, "Anterior", "Seguinte", edge_attr="Ocorrências", create_using=nx.DiGraph
+    )
+    pos = nx.spring_layout(grafo, seed=42, weight="Ocorrências")
+    nx.draw_networkx(
+        grafo,
+        pos,
+        ax=ax,
+        labels={n: n.split(" (")[0] for n in grafo},
+        node_size=530,
+        node_color="#275356",
+        edge_color="#688b8c",
+        font_color="white",
+        font_size=7,
+        arrowsize=8,
+    )
+    resultado(viz, {**meta, "método": "Adjacência dirigida entre resíduos consecutivos"}, "adjacencia", fig)
+else:
+    matriz = viz.pivot(index="Anterior", columns="Seguinte", values="Ocorrências").fillna(0)
+    nomes = sorted(set(matriz.index) | set(matriz.columns))
+    matriz = matriz.reindex(index=nomes, columns=nomes, fill_value=0)
+    corr = matriz.T.corr()
+    if len(nomes) < 2 or not np.isfinite(corr.to_numpy()[np.triu_indices(len(nomes), 1)]).any():
+        st.info("Os perfis precisam de variação para calcular correlações entre resíduos diferentes.")
+        st.stop()
+    fig, ax = nova_figura("Correlação dos perfis de vizinhança")
+    img = ax.imshow(corr, vmin=-1, vmax=1, cmap="BrBG")
+    curtos = [n.split(" (")[0] for n in nomes]
+    ax.set_xticks(range(len(nomes)), curtos, rotation=90, fontsize=7)
+    ax.set_yticks(range(len(nomes)), curtos, fontsize=7)
+    fig.colorbar(img, ax=ax).ax.tick_params(labelcolor="white")
+    st.caption(
+        "Pearson entre os perfis de sucessores observados. Células vazias indicam perfis sem variância."
+    )
+    tabela = corr.rename_axis("Aminoácido").reset_index()
+    resultado(tabela, {**meta, "método": "Pearson entre perfis de sucessores"}, "perfis", fig)
