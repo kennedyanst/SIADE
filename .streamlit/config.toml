@@ -1,17 +1,33 @@
 [server]
-maxUploadSize = 12
+maxUploadSize = 500
 
 [client]
-showErrorDetails = "none"
+showErrorDetails = true
 showSidebarNavigation = false
 toolbarMode = "minimal"
 
 [theme]
 base = "dark"
-primaryColor = "#32e4df"
-backgroundColor = "#090c0d"
-secondaryBackgroundColor = "#141a1c"
-textColor = "#eef5f4"
+primaryColor = "#22d3ee"
+backgroundColor = "#0b1118"
+secondaryBackgroundColor = "#131f2e"
+textColor = "#f1f5f9"
 font = "sans-serif"
-linkColor = "#32e4df"
-borderColor = "#354245"
+linkColor = "#22d3ee"
+borderColor = "#263f58"
+
+[theme.dark]
+primaryColor = "#22d3ee"
+backgroundColor = "#0b1118"
+secondaryBackgroundColor = "#131f2e"
+textColor = "#f1f5f9"
+linkColor = "#22d3ee"
+borderColor = "#263f58"
+
+[theme.light]
+primaryColor = "#0284c7"
+backgroundColor = "#f4f7fb"
+secondaryBackgroundColor = "#ffffff"
+textColor = "#0f172a"
+linkColor = "#0284c7"
+borderColor = "#cbd5e1"

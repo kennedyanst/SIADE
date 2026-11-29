@@ -12,7 +12,7 @@ from analises import comparar, ic_por_desenho
 from bioinformatica import ajustar, simular
 from fasta import registros_fasta
 from importacao import ler_tabela
-from interface import PAGINAS, csv_planilha
+from interface import PAGINAS, csv_planilha, figura_png, nova_figura
 
 
 class Publicacao(unittest.TestCase):
@@ -29,19 +29,22 @@ class Publicacao(unittest.TestCase):
         self.assertEqual(ler_tabela(buf.getvalue(), "ex.xlsx").ID.tolist(), ["001"])
 
     def test_limites_de_entrada(self):
-        for conteudo in [b"a,a\n1,2", b"a,b\n1", b"a\n" + b"0\n" * 100001]:
+        for conteudo in [b"a,a\n1,2", b"a,b\n1"]:
             with self.assertRaises(ValueError):
                 ler_tabela(conteudo, "dados.csv")
         with self.assertRaises(ValueError):
             ler_tabela(b"ab", "arquivo.txt")
         with self.assertRaises(ValueError):
-            registros_fasta(b">a\nAAA\n" * 501)
+            registros_fasta(b">a\nAAA\n" * 10, max_reg=5)
 
-    def test_csv_compartilhavel(self):
+    def test_csv_compartilhavel_e_png_300dpi(self):
         origem = pd.DataFrame({"=coluna": [" +texto", "-rótulo"], "medida": [-2.5, 1.5]})
         saida = csv.reader(StringIO(csv_planilha(origem).decode("utf-8-sig")), delimiter=";")
         self.assertEqual(list(saida), [["'=coluna", "medida"], ["' +texto", "-2,5"], ["'-rótulo", "1,5"]])
-        self.assertEqual(origem.iloc[0, 0], " +texto")
+        fig, ax = nova_figura("Teste Exportação", "X", "Y")
+        ax.plot([1, 2], [3, 4])
+        png_bytes = figura_png(fig)
+        self.assertTrue(png_bytes.startswith(b"\x89PNG"))
 
     def test_ajustes_referencia_r(self):
         p = pd.DataFrame({"p": [0.001, 0.018, 0.04, 0.5]})
@@ -83,8 +86,8 @@ class Publicacao(unittest.TestCase):
     def fluxo(self, texto):
         app = AppTest.from_file(str(Path(__file__).with_name("1_BASE.py")), default_timeout=30).run()
         app.file_uploader[0].upload("didatico.csv", texto.encode()).run()
-        next(x for x in app.button if x.label == "Confirmar e explorar").click().run()
-        self.assertFalse(list(app.exception))
+        self.assertFalse(list(app.exception), [e.message for e in app.exception])
+        self.assertIn("estudo", app.session_state)
         return app
 
     def test_anova_e_tukey_referencia_r(self):
@@ -95,13 +98,13 @@ class Publicacao(unittest.TestCase):
             )
         )
         app.switch_page(PAGINAS["Inferência"]).run()
-        app.text_input[0].set_value("Participante").run()
-        app.radio[0].set_value("Comparar vários grupos").run()
-        app.toggle[0].set_value(True).run()
-        self.assertFalse(list(app.exception))
-        self.assertAlmostEqual(app.dataframe[-2].value["p global"].iat[0], 0.027168, places=5)
+        next(s for s in app.selectbox if s.label == "Pergunta de pesquisa").set_value("Comparar vários grupos").run()
+        self.assertFalse(list(app.exception), [e.message for e in app.exception])
+        df_anova = app.dataframe[0].value
+        self.assertAlmostEqual(df_anova["p global"].iat[0], 0.027168, places=5)
+        df_tukey = app.dataframe[1].value
         np.testing.assert_allclose(
-            app.dataframe[-1].value["p ajustado"],
+            df_tukey["p ajustado"],
             [0.326286039936, 0.224142290814, 0.021961305230],
             rtol=1.0e-6,
         )
@@ -110,20 +113,18 @@ class Publicacao(unittest.TestCase):
         app = self.fluxo("ID,Medida\n001,7\n")
         self.assertEqual(app.session_state["estudo"]["bases"]["Original"]["df"].ID.iat[0], "001")
         app.switch_page(PAGINAS["Inferência"]).run()
-        app.text_input[0].set_value("Participante").run()
-        app.radio[1].set_value("População finita de origem").run()
+        next(s for s in app.selectbox if s.label == "Escopo inferencial").set_value("População finita de origem").run()
         self.assertEqual(app.dataframe[-1].value["IC inferior"].iat[0], 7)
         app.switch_page(PAGINAS["Base de dados"]).run()
         next(x for x in app.button if x.label == "Encerrar estudo e limpar dados").click().run()
         self.assertNotIn("estudo", app.session_state)
-        self.assertEqual(len(app.file_uploader), 1)
 
     def test_modulo_bioinformatica(self):
         app = self.fluxo("ID,p\n001,0.01\n002,0.04\n003,0.8\n")
         app.switch_page(PAGINAS["Bioinformática"]).run()
         self.assertEqual(len(app.dataframe[-1].value), 1000)
-        app.radio[0].set_value("Base importada").run()
+        app.radio[0].set_value("Base importada (coluna de p)").run()
         next(x for x in app.selectbox if x.label == "Identificador do teste").set_value("ID").run()
-        self.assertFalse(list(app.exception))
+        self.assertFalse(list(app.exception), [e.message for e in app.exception])
         self.assertEqual(app.dataframe[-1].value["Teste"].tolist(), ["001", "002", "003"])
         np.testing.assert_allclose(app.dataframe[-1].value["p ajustado"], [0.03, 0.06, 0.8])

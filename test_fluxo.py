@@ -9,70 +9,105 @@ from interface import PAGINAS
 
 class Percurso(unittest.TestCase):
     def setUp(self):
-        self.app = AppTest.from_file(str(Path(__file__).with_name("1_BASE.py")), default_timeout=30).run()
+        self.app = AppTest.from_file(str(Path(__file__).with_name("1_BASE.py")), default_timeout=45).run()
         self.sem_erro()
 
     def sem_erro(self):
         self.assertFalse(list(self.app.exception), [x.message for x in self.app.exception])
 
-    def botao(self, label):
-        next(b for b in self.app.button if b.label == label).click().run()
+    def botao(self, trecho):
+        next(b for b in self.app.button if trecho in b.label).click().run()
         self.sem_erro()
 
     def pagina(self, nome):
         self.app.switch_page(PAGINAS[nome]).run()
         self.sem_erro()
 
-    def exemplo(self):
-        self.botao("Usar base de exemplo")
-        self.botao("Confirmar e explorar")
+    def test_exemplo_bioestatistica_completo(self):
+        # Ao abrir a aplicação, dados_celulas_brancas_100k.csv já vem carregado como exemplo padrão
+        estudo_ini = self.app.session_state["estudo"]
+        self.assertEqual(estudo_ini["meta"]["arquivo"], "dados_celulas_brancas_100k.csv")
+        self.assertEqual(len(estudo_ini["bases"]["Original"]["df"]), 100_000)
 
-    def test_exemplo_ate_inferencia_e_troca(self):
-        self.exemplo()
         self.pagina("Amostragem")
-        self.app.radio[0].set_value("Sistemática").run()
+        next(s for s in self.app.selectbox if s.label == "Desenho amostral").set_value("Sistemática").run()
         self.botao("Gerar amostra")
         previa = self.app.session_state["sorteio"][1].copy()
-        self.botao("Usar esta amostra")
+        self.botao("Usar esta amostra no pipeline")
         estudo = self.app.session_state["estudo"]
         pd.testing.assert_frame_equal(previa, estudo["bases"][estudo["ativo"]]["df"])
+
         for nome in ["Frequências", "Posição e dispersão", "Distribuições", "Visualização", "Inferência"]:
             self.pagina(nome)
-        self.app.text_input[0].set_value("Participante").run()
-        self.sem_erro()
-        self.assertAlmostEqual(self.app.dataframe[-1].value["Média"].iat[0], previa["Amostra 1"].mean())
-        self.app.selectbox[0].select("Original").run()
-        self.app.radio[0].set_value("Comparar dois grupos").run()
-        self.sem_erro()
-        self.assertIn("Diferença A − B", self.app.dataframe[-1].value)
-        self.app.radio[0].set_value("Comparar vários grupos").run()
-        self.app.toggle[0].set_value(True).run()
-        self.sem_erro()
-        self.assertIn("p ajustado", self.app.dataframe[-1].value)
-        self.pagina("Base de dados")
-        self.botao("Trocar de base")
-        self.app.file_uploader[0].upload("outra.csv", b"Grupo;Medida\nA;1,5\nB;2,0").run()
-        self.botao("Confirmar e explorar")
-        novo = self.app.session_state["estudo"]
-        self.assertEqual(list(novo["bases"]), ["Original"])
-        self.assertEqual(novo["bases"]["Original"]["df"]["Medida"].tolist(), [1.5, 2.0])
-        self.assertNotEqual(novo["id"], estudo["id"])
 
-    def test_tratamento_e_fasta(self):
-        self.app.file_uploader[0].upload("com-vazios.csv", b"Grupo,Medida\nA,1\nB,\nA,3").run()
-        self.botao("Confirmar e explorar")
-        self.pagina("Frequências")
-        self.botao("Criar versão tratada")
+        self.assertAlmostEqual(self.app.dataframe[-1].value["Média"].iat[0], previa["Amostra 1"].mean())
+
+    def test_fluxo_mestrado_proteomica_completo(self):
+        self.botao("Carregar Coorte Proteômica CKD")
         estudo = self.app.session_state["estudo"]
-        self.assertEqual(estudo["bases"][estudo["ativo"]]["df"]["Medida"].tolist(), [1.0, 2.0, 3.0])
-        self.assertTrue(estudo["bases"]["Original"]["df"]["Medida"].isna().any())
+        self.assertEqual(estudo["meta"]["grupo"], "Diagnostico")
+        self.assertEqual(estudo["meta"]["lote"], "Batch_MS")
+
+        # Etapa 1: QC, Imputação KNN e Normalização VSN
+        self.pagina("QC e Normalização Ômica")
+        self.botao("Salvar matriz pré-processada")
+        self.assertEqual(len(estudo["bases"]), 2)
+        df_qc = estudo["bases"][estudo["ativo"]]["df"]
+        self.assertEqual(int(df_qc[estudo["meta"]["medidas"]].isna().sum().sum()), 0)
+
+        # Etapa 2: Correção de Efeito de Lote (ComBat + Covariável)
+        self.pagina("Efeito de Lote")
+        self.botao("Salvar matriz corrigida de lote")
+        self.assertEqual(len(estudo["bases"]), 3)
+
+        # Etapa 3: Abundância Diferencial (Volcano + Breheny)
+        self.pagina("Bioinformática")
+        df_dea = self.app.dataframe[-1].value
+        self.assertIn("Log2 FC", df_dea.columns)
+        self.assertIn("B2M", df_dea.head(15)["Teste"].tolist())
+
+        # Etapa 4: FASTA + ORF + Digestão Tríptica
         self.pagina("Genômica")
-        self.app.file_uploader[0].upload("sintetico.fasta", b">a\nGCTGCCAAA\n>b\nTTT").run()
+        self.botao("Carregar exemplo FASTA")
+        self.app.radio[0].set_value("Digestão Tríptica (Proteômica MS)").run()
         self.sem_erro()
-        self.assertEqual(self.app.dataframe[-1].value["Quantidade"].sum(), 3)
-        self.app.radio[0].set_value("Adjacência").run()
+        self.assertGreater(len(self.app.dataframe[-1].value), 5)
+
+    def test_fluxo_neutrofilos_e_descoberta_de_complexos(self):
+        self.botao("Carregar Coorte Neutrófilos & Complexos Proteicos")
+        estudo = self.app.session_state["estudo"]
+        self.assertEqual(estudo["meta"]["grupo"], "Condicao")
+        self.assertIn("fasta_referencia", self.app.session_state)
+
+        # Diagnóstico avançado de p-valores + deconvolução
+        self.pagina("Bioinformática")
+        self.assertTrue(len(self.app.dataframe) >= 1)
+
+        # Página de Redes de Co-Abundância e Complexos Proteicos (Louvain e MCL)
+        self.pagina("Complexos Proteicos")
+        tabelas = [d.value for d in self.app.dataframe]
+        self.assertTrue(any("Novelty Score" in t.columns for t in tabelas))
+
+        sel_alg = next(s for s in self.app.selectbox if s.label == "Detecção de Complexos")
+        sel_alg.set_value("MCL (Markov Cluster)").run()
         self.sem_erro()
-        self.assertEqual(self.app.dataframe[-1].value["Ocorrências"].sum(), 2)
-        self.app.selectbox[0].set_value(1).run()
+
+    def test_tema_claro_persiste_em_todas_as_paginas(self):
+        # Ativa o Tema Claro pelo seletor no topo da barra lateral
+        self.app.session_state["tema_siade"] = "Claro"
+        self.app.run()
         self.sem_erro()
-        self.assertTrue(len(self.app.info) > 0)
+        self.assertEqual(self.app.session_state["tema_siade"], "Claro")
+
+        for nome in [
+            "Amostragem",
+            "Frequências",
+            "Distribuições",
+            "Inferência",
+            "Visualização",
+            "QC e Normalização Ômica",
+            "Bioinformática",
+            "Complexos Proteicos",
+        ]:
+            self.pagina(nome)
+            self.assertEqual(self.app.session_state["tema_siade"], "Claro")

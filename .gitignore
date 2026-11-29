@@ -9,3 +9,4 @@ __pycache__/
 *.fasta
 *.fna
 *.csv
+!dados_celulas_brancas_100k.csv

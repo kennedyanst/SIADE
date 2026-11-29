@@ -1,0 +1,262 @@
+/* ==========================================================================
+   SIADE 3.0 — Tema Claro (Clean Lab / Acadêmico)
+   Injetado dinamicamente quando o usuário seleciona "☀️ Claro" na Sidebar
+   ========================================================================== */
+
+:root {
+  --primary-color: #0284c7 !important;
+  --background-color: #f4f7fb !important;
+  --secondary-background-color: #ffffff !important;
+  --text-color: #0f172a !important;
+}
+
+.stApp,
+[data-testid="stAppViewContainer"],
+[data-testid="stMain"] {
+  background-color: #f4f7fb !important;
+  color: #0f172a !important;
+}
+
+[data-testid="stHeader"] {
+  background: rgba(244, 247, 251, 0.85) !important;
+}
+
+/* Barra Lateral Clara */
+section[data-testid="stSidebar"] {
+  background-color: #ffffff !important;
+  border-right: 1px solid #d8e2ee !important;
+  color: #0f172a !important;
+}
+
+.siade-brand-title {
+  color: #0f172a !important;
+}
+
+.siade-bars span { background: #0284c7 !important; }
+.siade-bars span:nth-child(2) { background: #059669 !important; }
+
+.siade-version-pill {
+  color: #0369a1 !important;
+  background: #e0f2fe !important;
+  border-color: #7dd3fc !important;
+}
+
+.siade-brand-sub {
+  color: #475569 !important;
+}
+
+.siade-study-box {
+  background: #f8fafc !important;
+  border: 1px solid #cbd5e1 !important;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+}
+
+.siade-study-label { color: #0284c7 !important; }
+.siade-study-file  { color: #0f172a !important; }
+.siade-study-dim   { color: #475569 !important; }
+
+.siade-nav-section {
+  color: #64748b !important;
+}
+
+section[data-testid="stSidebar"] [data-testid="stPageLink"] a,
+section[data-testid="stSidebar"] [data-testid="stPageLink"] a p,
+section[data-testid="stSidebar"] [data-testid="stPageLink"] a span {
+  color: #334155 !important;
+}
+
+section[data-testid="stSidebar"] [data-testid="stPageLink"] a:hover {
+  background: #f1f5f9 !important;
+}
+
+section[data-testid="stSidebar"] [data-testid="stPageLink"] a[aria-current="page"] {
+  background: #e0f2fe !important;
+  border-left: 3px solid #0284c7 !important;
+  border-top: 1px solid #bae6fd !important;
+  border-right: 1px solid #bae6fd !important;
+  border-bottom: 1px solid #bae6fd !important;
+}
+
+section[data-testid="stSidebar"] [data-testid="stPageLink"] a[aria-current="page"] p,
+section[data-testid="stSidebar"] [data-testid="stPageLink"] a[aria-current="page"] span {
+  color: #0369a1 !important;
+  font-weight: 700 !important;
+}
+
+/* Logos no Tema Claro (inverte o logo UDF branco para tinta escura nítida) */
+.siade-logo-dark {
+  background: #f8fafc !important;
+  border: 1px solid #cbd5e1 !important;
+}
+
+.siade-logo-dark img {
+  filter: brightness(0.12) contrast(1.2);
+}
+
+.siade-logo-light {
+  background: #ffffff !important;
+  border: 1px solid #cbd5e1 !important;
+}
+
+/* Tipografia Geral */
+[data-testid="stMain"] h1,
+[data-testid="stMain"] h2,
+[data-testid="stMain"] h3,
+[data-testid="stMain"] h4,
+[data-testid="stMarkdownContainer"] p,
+[data-testid="stMarkdownContainer"] li,
+label[data-testid="stWidgetLabel"] p,
+div[role="radiogroup"] label p,
+[data-testid="stCheckbox"] label p {
+  color: #0f172a !important;
+}
+
+[data-testid="stCaptionContainer"] p,
+.siade-page-sub {
+  color: #475569 !important;
+}
+
+.siade-axis-cyan {
+  color: #0369a1 !important;
+  background: #e0f2fe !important;
+  border-color: #7dd3fc !important;
+}
+
+.siade-axis-violet {
+  color: #6d28d9 !important;
+  background: #ede9fe !important;
+  border-color: #c4b5fd !important;
+}
+
+/* KPI Cards & Badges no Tema Claro */
+.siade-kpi {
+  background: #ffffff !important;
+  border: 1px solid #d8e2ee !important;
+  border-left-width: 4px !important;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.04);
+}
+
+.siade-kpi-title { color: #475569 !important; }
+.siade-kpi-val   { color: #0f172a !important; }
+.siade-kpi-foot  { color: #64748b !important; }
+
+.badge-emerald { color: #047857 !important; background: #d1fae5 !important; border-color: #6ee7b7 !important; }
+.badge-cyan    { color: #0369a1 !important; background: #e0f2fe !important; border-color: #7dd3fc !important; }
+.badge-amber   { color: #b45309 !important; background: #fef3c7 !important; border-color: #fcd34d !important; }
+.badge-coral   { color: #be123c !important; background: #ffe4e6 !important; border-color: #fda4af !important; }
+.badge-violet  { color: #6d28d9 !important; background: #ede9fe !important; border-color: #c4b5fd !important; }
+
+/* Banners científicos */
+.siade-banner {
+  background: #ecfdf5 !important;
+  border-color: #34d399 !important;
+  color: #065f46 !important;
+}
+
+.siade-banner-warn {
+  background: #fffbeb !important;
+  border-color: #f59e0b !important;
+  color: #92400e !important;
+}
+
+/* Containers com borda e Expanders */
+[data-testid="stVerticalBlockBorderWrapper"],
+[data-testid="stExpander"] {
+  background: #ffffff !important;
+  border-color: #d8e2ee !important;
+  border-radius: 10px !important;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.03);
+}
+
+[data-testid="stExpander"] summary,
+[data-testid="stExpander"] summary p {
+  color: #0f172a !important;
+}
+
+/* Controles de Formulário (Selectbox, Multiselect, Inputs, NumberInput) */
+[data-baseweb="select"] > div,
+[data-baseweb="input"] > div,
+[data-baseweb="base-input"],
+[data-testid="stNumberInputContainer"] {
+  background-color: #f8fafc !important;
+  border-color: #cbd5e1 !important;
+  color: #0f172a !important;
+}
+
+[data-baseweb="select"] span,
+[data-baseweb="input"] input,
+[data-testid="stNumberInputContainer"] input,
+textarea {
+  color: #0f172a !important;
+}
+
+[data-baseweb="popover"] div,
+[data-baseweb="menu"],
+ul[role="listbox"] {
+  background-color: #ffffff !important;
+  color: #0f172a !important;
+}
+
+li[role="option"] {
+  color: #0f172a !important;
+}
+
+li[role="option"]:hover,
+li[role="option"][aria-selected="true"] {
+  background-color: #e0f2fe !important;
+  color: #0369a1 !important;
+}
+
+/* Botões e Segmented Control */
+button[kind="secondary"],
+[data-testid="stDownloadButton"] button,
+[data-testid="stNumberInputContainer"] button {
+  background-color: #ffffff !important;
+  color: #0f172a !important;
+  border: 1px solid #cbd5e1 !important;
+}
+
+button[kind="secondary"]:hover,
+[data-testid="stDownloadButton"] button:hover {
+  background-color: #f0f9ff !important;
+  border-color: #0284c7 !important;
+  color: #0369a1 !important;
+}
+
+button[kind="primary"] {
+  background-color: #0284c7 !important;
+  border-color: #0284c7 !important;
+  color: #ffffff !important;
+}
+
+button[kind="primary"] p {
+  color: #ffffff !important;
+}
+
+/* Abas (Tabs) */
+button[data-baseweb="tab"] p {
+  color: #475569 !important;
+}
+
+button[data-baseweb="tab"][aria-selected="true"] p {
+  color: #0284c7 !important;
+  font-weight: 700 !important;
+}
+
+/* Upload Dropzone */
+[data-testid="stFileUploaderDropzone"] {
+  background: #f8fafc !important;
+  border: 1.5px dashed #0284c7 !important;
+  color: #0f172a !important;
+}
+
+[data-testid="stFileUploaderDropzone"] span,
+[data-testid="stFileUploaderDropzone"] small {
+  color: #334155 !important;
+}
+
+/* Blocos de Código */
+pre, code {
+  background-color: #f1f5f9 !important;
+  color: #0f172a !important;
+}
