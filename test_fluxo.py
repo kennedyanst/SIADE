@@ -77,19 +77,26 @@ class Percurso(unittest.TestCase):
         self.botao("Carregar Coorte Neutrófilos & Complexos Proteicos")
         estudo = self.app.session_state["estudo"]
         self.assertEqual(estudo["meta"]["grupo"], "Condicao")
+        self.assertEqual(estudo["meta"]["doador"], "Doador_ID")
         self.assertIn("fasta_referencia", self.app.session_state)
 
-        # Diagnóstico avançado de p-valores + deconvolução
+        # Diagnóstico avançado de p-valores + pareamento automático por Doador_ID + deconvolução
         self.pagina("Bioinformática")
         self.assertTrue(len(self.app.dataframe) >= 1)
 
-        # Página de Redes de Co-Abundância e Complexos Proteicos (Louvain e MCL)
+        # Página de Redes de Co-Abundância e Complexos Proteicos (Louvain, MCL e Compartimentos de Neutrófilos)
         self.pagina("Complexos Proteicos")
         tabelas = [d.value for d in self.app.dataframe]
-        self.assertTrue(any("Novelty Score" in t.columns for t in tabelas))
+        self.assertTrue(any("Compartimento Funcional" in t.columns for t in tabelas))
 
         sel_alg = next(s for s in self.app.selectbox if s.label == "Detecção de Complexos")
         sel_alg.set_value("MCL (Markov Cluster)").run()
+        self.sem_erro()
+
+        # Roda Helicoidal α-Hélice na Catelicidina LL-37 (CAMP)
+        self.pagina("Genômica")
+        self.botao("Carregar FASTA Neutrófilos")
+        self.app.radio[0].set_value("Roda Helicoidal α-Hélice (Anfipaticidade)").run()
         self.sem_erro()
 
     def test_tema_claro_persiste_em_todas_as_paginas(self):

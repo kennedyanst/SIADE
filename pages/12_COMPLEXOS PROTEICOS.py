@@ -246,11 +246,18 @@ with aba_clusters:
         escolha_c = st.selectbox(
             "Selecione o Cluster para inspecionar e exportar",
             df_clusters["Cluster"].tolist(),
-            format_func=lambda cid: f"{cid} — {df_clusters.loc[df_clusters['Cluster']==cid, 'Classificação'].iat[0]} (Score: {df_clusters.loc[df_clusters['Cluster']==cid, 'Novelty Score'].iat[0]})",
+            format_func=lambda cid: (
+                f"{cid} — {df_clusters.loc[df_clusters['Cluster']==cid, 'Compartimento Funcional'].iat[0]} "
+                f"| {df_clusters.loc[df_clusters['Cluster']==cid, 'Classificação'].iat[0]} "
+                f"(Score: {df_clusters.loc[df_clusters['Cluster']==cid, 'Novelty Score'].iat[0]})"
+            ),
         )
         linha_c = df_clusters.loc[df_clusters["Cluster"] == escolha_c].iloc[0]
         membros_c = [p.strip() for p in linha_c["Proteínas Constituintes"].split(",")]
-        st.caption(f"**Subunidades ({len(membros_c)}):** {', '.join(membros_c)}")
+        st.caption(
+            f"**Compartimento Predominante:** {linha_c['Compartimento Funcional']} · "
+            f"**Subunidades ({len(membros_c)}):** {', '.join(membros_c)}"
+        )
 
         regs_ref = st.session_state.get("fasta_referencia")
         if regs_ref:

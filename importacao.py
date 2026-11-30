@@ -166,14 +166,21 @@ def diagnosticar_colunas_auto(df: pd.DataFrame, decimal: str = ".") -> dict:
         None,
     )
 
-    nao_num = [c for c in df.columns if c not in candidatas_num and c not in (ident, lote)]
+    nomes_doador = ("doador", "donor", "sujeito", "individuo", "pareamento", "bloco")
+    doador = next(
+        (c for c in df.columns if c not in (ident, lote) and any(d in c.lower() for d in nomes_doador)),
+        None,
+    )
+
+    nao_num = [c for c in df.columns if c not in candidatas_num and c not in (ident, lote, doador)]
     grupo = nao_num[0] if nao_num else None
 
-    medidas = [c for c in candidatas_num if c not in (ident, lote, grupo)]
+    medidas = [c for c in candidatas_num if c not in (ident, lote, doador, grupo)]
     return {
         "identificador": ident,
         "grupo": grupo,
         "lote": lote,
+        "doador": doador,
         "medidas": medidas,
         "candidatas": candidatas_num,
     }
@@ -327,47 +334,100 @@ def combinar_matriz_e_metadados(
 
 def exemplo_neutrofilos_complexos() -> pd.DataFrame:
     """
-    Coorte sintética de Proteômica Quantitativa (LFQ/DIA) de Ativação de Neutrófilos e Resposta Inflamatória:
-    48 amostras (24 Repouso vs. 24 Ativado_PMA) em 3 lotes, contendo 4 complexos multiproteicos co-abundantes:
-    1. NADPH Oxidase (CYBB, CYBA, NCF1, NCF2, NCF4, RAC2) + 2 subunidades candidatas novas (PXDC_NOVO1, STIM_NOVO2)
+    Coorte sintética realista de Proteômica Quantitativa de Neutrófilos Humanos (inspirada na linha NPRG / LBQP / UnB):
+    72 amostras pareadas de 24 doadores humanos (Quiescente, Primed_PAF e Ativado_fMLP) em 3 lotes MS, contendo:
+    1. Complexo NADPH Oxidase (CYBB, CYBA, NCF1, NCF2, NCF4, RAC2) + 2 subunidades recrutadas novas (PXDC_NOVO1, STIM_NOVO2)
     2. Grânulo Azurófilo / NETose (MPO, ELANE, CTSG, PRTN3, AZU1) + 1 candidata (NET_CAND1)
-    3. Complexo inédito De Novo de estresse/isquemia (ISQ_MOD1, ISQ_MOD2, ISQ_MOD3, ISQ_MOD4)
-    4. Proteassoma 20S (PSMA1, PSMA2, PSMA3, PSMB1, PSMB2, PSMB5) — co-regulado sem efeito de grupo (gera lombada no p-histograma!)
+    3. Maquinaria de Priming / Citoesqueleto & Exocitose (COTL1, SCIN, CLIC1, RAB27A, LTF, CAMP, MMP9) — efeito sutil em Primed_PAF resgatado por pareamento de Doador!
+    4. Complexo inédito De Novo de estresse/isquemia (ISQ_MOD1, ISQ_MOD2, ISQ_MOD3, ISQ_MOD4)
+    5. Proteassoma 20S (PSMA1, PSMA2, PSMA3, PSMB1, PSMB2, PSMB5) — gera lombada de correlação no histograma de Breheny!
     """
     rng = np.random.default_rng(2027)
-    n_amostras = 48
-    condicao = np.array(["Repouso"] * 24 + ["Ativado_PMA"] * 24)
-    lotes = np.tile(["Lote_01", "Lote_02", "Lote_03"], n_amostras // 3)
-    eh_ativ = (condicao == "Ativado_PMA").astype(float)
+    n_doadores = 24
+    estados = ["Quiescente", "Primed_PAF", "Ativado_fMLP"]
+    condicao = np.repeat(estados, n_doadores)
+    doadores = np.tile([f"DON-{i+1:02d}" for i in range(n_doadores)], len(estados))
+    idx_doador = np.tile(np.arange(n_doadores), len(estados))
+    lotes = np.tile(np.repeat(["Lote_01", "Lote_02", "Lote_03"], n_doadores // 3), len(estados))
+    n_amostras = len(condicao)
+
+    eh_primed = (condicao == "Primed_PAF").astype(float)
+    eh_ativ = (condicao == "Ativado_fMLP").astype(float)
 
     c1 = ["CYBB", "CYBA", "NCF1", "NCF2", "NCF4", "RAC2", "PXDC_NOVO1", "STIM_NOVO2"]
     c2 = ["MPO", "ELANE", "CTSG", "PRTN3", "AZU1", "NET_CAND1"]
+    c_prim = ["COTL1", "SCIN", "CLIC1", "RAB27A", "LTF", "CAMP", "MMP9"]
     c3 = ["ISQ_MOD1", "ISQ_MOD2", "ISQ_MOD3", "ISQ_MOD4"]
     c4 = ["PSMA1", "PSMA2", "PSMA3", "PSMB1", "PSMB2", "PSMB5"]
-    fundo = [f"NEUT_BG{i:02d}" for i in range(1, 27)]
-    todas = c1 + c2 + c3 + c4 + fundo
+    fundo = [f"NEUT_BG{i:02d}" for i in range(1, 21)]
 
     dados = {}
-    # Fatores latentes estocásticos de cada complexo multiproteico
     lat_c1 = rng.normal(0, 1.0, n_amostras)
     lat_c2 = rng.normal(0, 1.0, n_amostras)
+    lat_cp = rng.normal(0, 0.90, n_amostras)
     lat_c3 = rng.normal(0, 1.0, n_amostras)
-    # No proteassoma (c4), um leve desvio amostral casual gera uma 'lombada' coesa perto de p ~ 0.25-0.35
-    lat_c4 = rng.normal(0, 1.1, n_amostras) + 0.30 * eh_ativ
+    lat_c4 = rng.normal(0, 1.1, n_amostras) + 0.24 * eh_ativ
 
     for p in c1:
-        dados[p] = 22.5 + 1.35 * eh_ativ + 0.95 * lat_c1 + rng.normal(0, 0.24, n_amostras)
+        base_don = rng.normal(0, 0.35, n_doadores)[idx_doador]
+        dados[p] = 22.5 + 0.25 * eh_primed + 1.45 * eh_ativ + base_don + 0.96 * lat_c1 + rng.normal(0, 0.22, n_amostras)
     for p in c2:
-        dados[p] = 23.2 + 0.95 * eh_ativ + 0.90 * lat_c2 + rng.normal(0, 0.26, n_amostras)
+        base_don = rng.normal(0, 0.35, n_doadores)[idx_doador]
+        dados[p] = 23.2 + 0.15 * eh_primed + 1.05 * eh_ativ + base_don + 0.92 * lat_c2 + rng.normal(0, 0.24, n_amostras)
+    for p in c_prim:
+        # Forte variação basal entre doadores mascara o priming sutil (+0.58) sem pareamento, mas brilha no modelo pareado!
+        base_don = rng.normal(0, 1.35, n_doadores)[idx_doador]
+        dados[p] = 21.6 + 0.58 * eh_primed + 1.25 * eh_ativ + base_don + 0.38 * lat_cp + rng.normal(0, 0.13, n_amostras)
     for p in c3:
-        dados[p] = 20.8 + 1.10 * eh_ativ + 0.96 * lat_c3 + rng.normal(0, 0.20, n_amostras)
+        dados[p] = 20.8 + 0.20 * eh_primed + 1.15 * eh_ativ + 0.96 * lat_c3 + rng.normal(0, 0.20, n_amostras)
     for p in c4:
         dados[p] = 24.0 + 0.98 * lat_c4 + rng.normal(0, 0.16, n_amostras)
     for p in fundo:
-        dados[p] = rng.uniform(19.0, 24.5) + rng.normal(0, 0.85, n_amostras)
+        base_don = rng.normal(0, 0.65, n_doadores)[idx_doador]
+        dados[p] = rng.uniform(19.0, 24.5) + base_don + rng.normal(0, 0.75, n_amostras)
 
     df = pd.DataFrame(dados).round(4)
     df.insert(0, "Lote_MS", lotes)
+    df.insert(0, "Doador_ID", doadores)
     df.insert(0, "Condicao", condicao)
     df.insert(0, "Sample_ID", [f"NEUT-{i+1:03d}" for i in range(n_amostras)])
+    return df
+
+
+def exemplo_single_cell_neutrofilos(n_celulas: int = 8_000) -> pd.DataFrame:
+    """
+    Coorte sintética de Single-Cell / Low-Input Neutrophil Proteomics (CE-MS / DIA):
+    8.000 neutrófilos humanos individuais distribuídos em 4 subpopulações funcionais
+    (Quiescente_Maduro, Primed_PAF, Ativado_fMLP, Baixa_Densidade_LDN), com censura MNAR abaixo do LOD.
+    """
+    rng = np.random.default_rng(2028)
+    subpops = rng.choice(
+        ["Quiescente_Maduro", "Primed_PAF", "Ativado_fMLP", "Baixa_Densidade_LDN"],
+        size=n_celulas,
+        p=[0.40, 0.25, 0.20, 0.15],
+    )
+    lotes = rng.choice(["Run_CE01", "Run_CE02", "Run_CE03"], size=n_celulas)
+    prots = [
+        "MPO", "ELANE", "CTSG", "PRTN3", "LTF", "LCN2", "CAMP", "MMP9",
+        "CYBB", "NCF1", "NCF2", "RAC2", "COTL1", "SCIN", "CLIC1", "S100A8", "S100A9", "ACTB",
+    ]
+    mat = rng.normal(loc=17.5, scale=0.95, size=(n_celulas, len(prots)))
+    eh_prim = (subpops == "Primed_PAF")[:, None]
+    eh_ativ = (subpops == "Ativado_fMLP")[:, None]
+    eh_ldn = (subpops == "Baixa_Densidade_LDN")[:, None]
+
+    # Assinaturas específicas por subpopulação de neutrófilo único
+    mat[:, 8:12] += 1.45 * eh_ativ + 0.35 * eh_prim   # NADPH Oxidase em ativados
+    mat[:, 12:15] += 0.95 * eh_prim + 1.10 * eh_ativ  # COTL1/SCIN/CLIC1 em primed/ativados
+    mat[:, 0:4] += 1.25 * eh_ldn - 0.55 * eh_ativ     # Grânulos imaturos/azurófilos altos em LDN, degranulados em fMLP
+    mat[:, 15:17] += 1.30 * eh_ativ + 0.65 * eh_ldn   # Calprotectina S100A8/S100A9
+
+    # Censura MNAR realista de célula única (~11% abaixo do limite de detecção)
+    prob_lod = 1.0 / (1.0 + np.exp((mat - 16.0) * 2.1))
+    mat[rng.random(mat.shape) < prob_lod * 0.48] = np.nan
+
+    df = pd.DataFrame(np.round(mat, 3), columns=prots)
+    df.insert(0, "Batch_CE_MS", lotes)
+    df.insert(0, "Subpopulacao", subpops)
+    df.insert(0, "Cell_ID", [f"SCN-{i+1:05d}" for i in range(n_celulas)])
     return df

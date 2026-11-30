@@ -1,4 +1,5 @@
 from collections import Counter
+import math
 import os
 
 import pandas as pd
@@ -59,6 +60,66 @@ HIDROPATIA_KD = {
     "L": 3.8, "K": -3.9, "M": 1.9, "F": 2.8, "P": -1.6,
     "S": -0.8, "T": -0.7, "W": -0.9, "Y": -1.3, "V": 4.2,
 }
+
+# Escala consensual normalizada de Eisenberg et al. (1984) p/ Momento Hidrofóbico (μH) de hélices anfipáticas
+EISENBERG_NORM = {
+    "I": 1.38, "F": 1.19, "V": 1.08, "L": 1.06, "W": 0.81, "M": 0.64, "A": 0.62,
+    "G": 0.48, "C": 0.29, "Y": 0.26, "P": 0.12, "T": -0.05, "S": -0.18, "H": -0.40,
+    "E": -0.74, "N": -0.78, "Q": -0.85, "D": -0.90, "K": -1.50, "R": -2.53,
+}
+
+PKA_POS = {"K": 10.54, "R": 12.48, "H": 6.04}
+PKA_NEG = {"D": 3.90, "E": 4.07, "C": 8.37, "Y": 10.46}
+
+
+def carga_liquida_ph(aa_letras: str, ph: float = 7.4) -> float:
+    """Calcula a carga líquida de um peptídeo/proteína em determinado pH via Henderson-Hasselbalch."""
+    if not aa_letras:
+        return 0.0
+    pos = 1.0 / (1.0 + 10.0 ** (ph - 8.60))  # N-terminal
+    for aa, pka in PKA_POS.items():
+        cnt = aa_letras.count(aa)
+        if cnt:
+            pos += cnt / (1.0 + 10.0 ** (ph - pka))
+    neg = 1.0 / (1.0 + 10.0 ** (3.60 - ph))  # C-terminal
+    for aa, pka in PKA_NEG.items():
+        cnt = aa_letras.count(aa)
+        if cnt:
+            neg += cnt / (1.0 + 10.0 ** (pka - ph))
+    return pos - neg
+
+
+def ponto_isoeletrico(aa_letras: str) -> float:
+    """Determina o Ponto Isoelétrico (pI) teórico por busca binária onde carga líquida = 0."""
+    if not aa_letras:
+        return 7.0
+    lo, hi = 0.0, 14.0
+    for _ in range(32):
+        mid = 0.5 * (lo + hi)
+        if carga_liquida_ph(aa_letras, mid) > 0:
+            lo = mid
+        else:
+            hi = mid
+    return 0.5 * (lo + hi)
+
+
+def momento_hidrofobico_eisenberg(aa_letras: str, angulo_graus: float = 100.0) -> tuple[float, float, float]:
+    """
+    Calcula o Momento Hidrofóbico médio (μH — Eisenberg et al., 1984) e o vetor (vx, vy)
+    para projeções helicoidais (δ = 100° para α-hélice, análogo ao NetWheels — LBQP/UnB).
+    """
+    if not aa_letras:
+        return 0.0, 0.0, 0.0
+    rad = math.radians(angulo_graus)
+    sx, sy = 0.0, 0.0
+    for idx, aa in enumerate(aa_letras):
+        h = EISENBERG_NORM.get(aa, 0.0)
+        theta = idx * rad
+        sx += h * math.cos(theta)
+        sy += h * math.sin(theta)
+    n = len(aa_letras)
+    vx, vy = sx / n, sy / n
+    return math.hypot(vx, vy), vx, vy
 
 
 def registros_fasta(conteudo, limite_mb=None, max_reg=None):
@@ -148,13 +209,19 @@ def encontrar_maior_orf(seq: str) -> dict:
 
 def propriedades_proteina(aa_letras: str) -> dict:
     if not aa_letras:
-        return {"tamanho_aa": 0, "massa_kda": 0.0, "gravy": 0.0}
+        return {"tamanho_aa": 0, "massa_kda": 0.0, "gravy": 0.0, "carga_ph74": 0.0, "pi": 7.0, "mu_h": 0.0}
     massa_da = sum(MASSA_AA.get(c, 110.0) for c in aa_letras) + 18.015
     gravy = sum(HIDROPATIA_KD.get(c, 0.0) for c in aa_letras) / len(aa_letras)
+    carga = carga_liquida_ph(aa_letras, 7.4)
+    pi_val = ponto_isoeletrico(aa_letras)
+    mu_h, _, _ = momento_hidrofobico_eisenberg(aa_letras)
     return {
         "tamanho_aa": len(aa_letras),
         "massa_kda": massa_da / 1000.0,
         "gravy": gravy,
+        "carga_ph74": carga,
+        "pi": pi_val,
+        "mu_h": mu_h,
     }
 
 
@@ -166,10 +233,14 @@ def digestao_triptica(
 ) -> pd.DataFrame:
     """
     Realiza digestão enzimática in silico com Tripsina (cliva após K ou R, exceto antes de P)
-    para predição de peptídeos detectáveis em Espectrometria de Massas (Proteômica).
+    para predição de peptídeos detectáveis em Espectrometria de Massas (Proteômica) + biofísica.
     """
+    cols = [
+        "Peptídeo", "Início", "Fim", "Tamanho (aa)", "Massa [M+H]+ (Da)",
+        "Clivagens Perdidas", "Carga (pH 7,4)", "pI", "GRAVY", "μH (α-Hélice)",
+    ]
     if not aa_letras:
-        return pd.DataFrame(columns=["Peptídeo", "Início", "Fim", "Tamanho (aa)", "Massa [M+H]+ (Da)", "Clivagens Perdidas", "GRAVY"])
+        return pd.DataFrame(columns=cols)
 
     cortes = [0]
     for idx in range(len(aa_letras) - 1):
@@ -189,6 +260,7 @@ def digestao_triptica(
             massa_mh = sum(MASSA_AA.get(c, 110.0) for c in pep) + 18.015 + 1.0078
             if min_da <= massa_mh <= max_da:
                 gravy = sum(HIDROPATIA_KD.get(c, 0.0) for c in pep) / len(pep)
+                mu_h, _, _ = momento_hidrofobico_eisenberg(pep)
                 peptideos.append(
                     {
                         "Peptídeo": pep,
@@ -197,10 +269,13 @@ def digestao_triptica(
                         "Tamanho (aa)": len(pep),
                         "Massa [M+H]+ (Da)": round(massa_mh, 3),
                         "Clivagens Perdidas": mc,
+                        "Carga (pH 7,4)": round(carga_liquida_ph(pep, 7.4), 2),
+                        "pI": round(ponto_isoeletrico(pep), 2),
                         "GRAVY": round(gravy, 3),
+                        "μH (α-Hélice)": round(mu_h, 3),
                     }
                 )
-    return pd.DataFrame(peptideos)
+    return pd.DataFrame(peptideos, columns=cols)
 
 
 def composicao(seq, inicio_fase=1):
@@ -252,24 +327,35 @@ def exemplo_fasta_apoe() -> bytes:
 
 
 def exemplo_fasta_neutrofilos() -> bytes:
-    """Sequências FASTA didáticas de referência para exportação de complexos de neutrófilos."""
+    """Sequências FASTA de referência para complexos e peptídeos antimicrobianos de neutrófilos (inclui LL-37 / CAMP)."""
+    cds_ll37 = (
+        "ATGCTGCTGGGCGACTTCTTCCGCAAGAGCAAGGAGAAGATCGGCAAGGAGTTCAAGCGC"
+        "ATCGTGCAGCGCATCAAGGACTTCCTGCGCAACCTGGTGCCCCGCACCGAGAGCTGA"
+    )
     genes = [
-        ("CYBB", "sp|P04839|CYBB_HUMAN Cytochrome b-245 heavy chain GN=CYBB", "ATGGGGAACTGGGCTGTGAATGAGGGGCTCTCCATTTTTGTCATTCTGGTTTGGCTGGGGTTGAACGTCTTC"),
-        ("CYBA", "sp|P13498|CYBA_HUMAN Cytochrome b-245 light chain GN=CYBA", "ATGGGGCAGATCGAGTGGGCCATGTGGGCCAACGAGCAGGCGCTGGCGTCCGGCCTGATCCTCATCACCGGG"),
-        ("NCF1", "sp|P14598|NCF1_HUMAN Neutrophil cytosol factor 1 GN=NCF1", "ATGGGGGACACCTTCATCCGCCACATCGCCCTGCTGGGCTTCGAGAAGCGCTTCGTacCCagCCAGCACTAT".upper()),
-        ("NCF2", "sp|P19878|NCF2_HUMAN Neutrophil cytosol factor 2 GN=NCF2", "ATGTCCCTGGTGGAGGCCATCAGCAAGCTCTGGCCCGCCCTGACCAGCGCCGAGGAGAAGCTGGCCGAGAAG"),
-        ("NCF4", "sp|Q15080|NCF4_HUMAN Neutrophil cytosol factor 4 GN=NCF4", "ATGGCTGTGGCCCAGCAGCTGCGGGCCGAGAGCGACTTCGAGCAGCTGCCCGACGACGVAAGATCTCCGCC".replace("V", "G")),
-        ("RAC2", "sp|P15153|RAC2_HUMAN Ras-related C3 botulinum toxin substrate 2 GN=RAC2", "ATGCAGGCCATCAAGTGTGTGGTGGTGGGAGACGGTGCCGTGGGKAAAACCTGCCTGCTGATCAGCTACACC".replace("K", "G")),
-        ("PXDC_NOVO1", "tr|Q9NOV1|PXDC_HUMAN Putative PX-domain oxidase regulator GN=PXDC_NOVO1", "ATGGCCAGCAAGCTGTTCCGCGTGCTGGGCTCCATCGACCGCGAGCTGGAGAAGCGCTTCGGCCTGAAGGTG"),
-        ("STIM_NOVO2", "tr|Q9NOV2|STIML_HUMAN Stress-induced membrane adaptor GN=STIM_NOVO2", "ATGCTGACCAGCGAGGAGATCCAGCGCCTGCACGAGGCCTTCCAGGGCGACTTCGACGGCgACAAGCTGACC".upper()),
-        ("MPO", "sp|P05164|PERM_HUMAN Myeloperoxidase GN=MPO", "ATGGGGVPCCCTCRTCCWCTGCTGCTGCTGCTGCTGCTGCTGCCGCTGCTGCCCGTCCTGGGCACCPCC".replace("V", "G").replace("P", "C").replace("R", "G").replace("W", "A")),
+        ("CAMP", "sp|P49913|CAMP_HUMAN Cathelicidin antimicrobial peptide LL-37 (Specific Granule) GN=CAMP", cds_ll37),
+        ("CYBB", "sp|P04839|CYBB_HUMAN Cytochrome b-245 heavy chain GN=CYBB", "ATGGGGAACTGGGCTGTGAATGAGGGGCTCTCCATTTTTGTCATTCTGGTTTGGCTGGGGTTGAACGTCTTCTGA"),
+        ("CYBA", "sp|P13498|CYBA_HUMAN Cytochrome b-245 light chain GN=CYBA", "ATGGGGCAGATCGAGTGGGCCATGTGGGCCAACGAGCAGGCGCTGGCGTCCGGCCTGATCCTCATCACCGGGTGA"),
+        ("NCF1", "sp|P14598|NCF1_HUMAN Neutrophil cytosol factor 1 GN=NCF1", "ATGGGGGACACCTTCATCCGCCACATCGCCCTGCTGGGCTTCGAGAAGCGCTTCGTACCCAGCCAGCACTATTGA"),
+        ("NCF2", "sp|P19878|NCF2_HUMAN Neutrophil cytosol factor 2 GN=NCF2", "ATGTCCCTGGTGGAGGCCATCAGCAAGCTCTGGCCCGCCCTGACCAGCGCCGAGGAGAAGCTGGCCGAGAAGTGA"),
+        ("NCF4", "sp|Q15080|NCF4_HUMAN Neutrophil cytosol factor 4 GN=NCF4", "ATGGCTGTGGCCCAGCAGCTGCGGGCCGAGAGCGACTTCGAGCAGCTGCCCGACGACGGAAGATCTCCGCCTGA"),
+        ("RAC2", "sp|P15153|RAC2_HUMAN Ras-related C3 botulinum toxin substrate 2 GN=RAC2", "ATGCAGGCCATCAAGTGTGTGGTGGTGGGAGACGGTGCCGTGGGGAAAACCTGCCTGCTGATCAGCTACACCTGA"),
+        ("PXDC_NOVO1", "tr|Q9NOV1|PXDC_HUMAN Putative PX-domain oxidase regulator GN=PXDC_NOVO1", "ATGGCCAGCAAGCTGTTCCGCGTGCTGGGCTCCATCGACCGCGAGCTGGAGAAGCGCTTCGGCCTGAAGGTGTGA"),
+        ("STIM_NOVO2", "tr|Q9NOV2|STIML_HUMAN Stress-induced membrane adaptor GN=STIM_NOVO2", "ATGCTGACCAGCGAGGAGATCCAGCGCCTGCACGAGGCCTTCCAGGGCGACTTCGACGGCGACAAGCTGACCTGA"),
+        ("MPO", "sp|P05164|PERM_HUMAN Myeloperoxidase GN=MPO", "ATGGGGGCCCCTCGTCCACTGCTGCTGCTGCTGCTGCTGCTGCCGCTGCTGCCCGTCCTGGGCACCCCCTGA"),
         ("ELANE", "sp|P08246|ELNE_HUMAN Neutrophil elastase GN=ELANE", "ATGACCCTCGGCCGCCGCCTCGCGTGTCTTTTCCTCGCCTGTGTCCTGCCGGCCTTGCTGCTGGGGGGCGCC"),
-        ("CTSG", "sp|P08311|CATG_HUMAN Cathepsin G GN=CTSG", "ATGCAGCCACTCCTGCTTCTGCTGGCCTTTCTCCTACCCAGGGGGGCTGGGGCTGGGGAGATCIGCGGGGGC".replace("I", "A")),
+        ("CTSG", "sp|P08311|CATG_HUMAN Cathepsin G GN=CTSG", "ATGCAGCCACTCCTGCTTCTGCTGGCCTTTCTCCTACCCAGGGGGGCTGGGGCTGGGGAGATCAGCGGGGGC"),
         ("PRTN3", "sp|P24158|PRTN3_HUMAN Myeloblastin GN=PRTN3", "ATGGCTCACCGGCCCCCCAGCCCTGCCCTGGCGTCCGTGCTGCTGGCCTTGCTGCTGAGCGGTGCTGCCCGA"),
         ("AZU1", "sp|P20160|CAP7_HUMAN Azurocidin GN=AZU1", "ATGACCCGGCTGACAGTCCTGGCCCTGCTGGCTGGTCTGCTGGCGTCCTCGAGGGCCGGCTCCAGCCCCCTT"),
         ("NET_CAND1", "tr|Q9NET1|NETC1_HUMAN Novel chromatin-associated granule factor GN=NET_CAND1", "ATGAAGCGCCAGAAGCTGGCCGTGCTGGGCGCCCTGGCCCTGGGCAGCCTGGCCGCCCAGGCCGGCAAGCTG"),
+        ("COTL1", "sp|Q14019|COTL1_HUMAN Coactosin-like protein (Neutrophil Priming) GN=COTL1", "ATGGCCACCAAGATCGACAAGGAGGACRGCCTGCTGAAGTTCACCAAGCTGCAGGAGGACCTGGGCGAGAAGTGA".replace("R", "G")),
+        ("SCIN", "sp|Q9Y6U3|SCIN_HUMAN Adseverin / Scinderin GN=SCIN", "ATGGCCCGCGAGCTGTACCACGAGGAGTTCGCCCGCGCCGGCAAGCAGGCGGGGCTGCAGGTCTGGAGGATCGAGAAGTGA"),
+        ("CLIC1", "sp|O00299|CLIC1_HUMAN Chloride intracellular channel protein 1 GN=CLIC1", "ATGGCTGAAGAACAACCGGCCGGCGTCAGCGCCGTGTTCGTGAAGTTCAGCGCCGGCTACAGCACCCTGAAGTGA"),
+        ("RAB27A", "sp|P51159|RB27A_HUMAN Ras-related protein Rab-27A (Granule Exocytosis) GN=RAB27A", "ATGTCGGATGGAGATTATGATTACCTCATCAAGTTTCTSGCTTTGGGAGACTCCGGTGTAAGGAAGACCAGTCTGTGA".replace("S", "G")),
+        ("LTF", "sp|P02788|TRFL_HUMAN Lactotransferrin (Specific Granule) GN=LTF", "ATGRGRCTGGTGTTTCTGGTGCTGCTGTTCCTGGGGGCCCTGGGCCTGGGTCTGGCCGGCCGCCGGAGGAGSTGA".replace("R", "A").replace("S", "C")),
+        ("MMP9", "sp|P14780|MMP9_HUMAN Matrix metalloproteinase-9 (Gelatinase Granule) GN=MMP9", "ATGAGCCTCTGGCAGCCCCTGGTCCTGGTGCTCCTGGTGCTGGGCTGCTGCTTTGCTGCCCCCAGACAGCGCTGA"),
         ("ISQ_MOD1", "tr|Q9ISQ1|ISQM1_HUMAN Ischemia-induced complex subunit 1 GN=ISQ_MOD1", "ATGGACCTGTTCGAGCAGCTGAAGGCCGAGATCGACCGCAAGCTGCAGGAGCTGAAGGCCGAGAACGAGAAG"),
-        ("ISQ_MOD2", "tr|Q9ISQ2|ISQM2_HUMAN Ischemia-induced complex subunit 2 GN=ISQ_MOD2", "ATGAGCGAGGTGGAGAAGCTGCGCCAGGAGATCGCCGKLCTGAAGGCCCAGCTGGAGGCCGAGAAGCGCCTG".replace("K", "A").replace("L", "G")),
+        ("ISQ_MOD2", "tr|Q9ISQ2|ISQM2_HUMAN Ischemia-induced complex subunit 2 GN=ISQ_MOD2", "ATGAGCGAGGTGGAGAAGCTGCGCCAGGAGATCGCCGAGCTGAAGGCCCAGCTGGAGGCCGAGAAGCGCCTG"),
         ("ISQ_MOD3", "tr|Q9ISQ3|ISQM3_HUMAN Ischemia-induced complex subunit 3 GN=ISQ_MOD3", "ATGGGCAAGATCACCGTGAAGCTGGGCGACCGCGAGGTGTTCGACCGCCTGAAGGCCGAGCTGGGCGTGACC"),
         ("ISQ_MOD4", "tr|Q9ISQ4|ISQM4_HUMAN Ischemia-induced complex subunit 4 GN=ISQ_MOD4", "ATGCCCAAGGTGAAGCTGGTGGGCGCCGACGGCGAGCTGTTCGAGAAGCTGCTGGCCGAGCTGGCCAAGCTG"),
     ]

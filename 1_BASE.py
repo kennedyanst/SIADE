@@ -17,6 +17,7 @@ from importacao import (
     diagnosticar_colunas_auto,
     exemplo_neutrofilos_complexos,
     exemplo_proteomica_ckd,
+    exemplo_single_cell_neutrofilos,
     ler_tabela,
     separador_sugerido,
 )
@@ -90,6 +91,7 @@ def _ativar_rapido(
         "codificação": cod,
         "grupo": diag["grupo"],
         "lote": diag["lote"],
+        "doador": diag.get("doador"),
         "identificador": diag["identificador"],
         "medidas": medidas_validas,
         "unidades": {m: "" for m in medidas_validas},
@@ -160,9 +162,22 @@ with col_up.container(border=True):
     )
 
 with col_demo.container(border=True):
-    st.subheader("Bases Demonstrativas em 1 Clique")
-    st.caption("Carregue imediatamente dados prontos para Bioestatística ou Mestrado em Bioinformática:")
-    if st.button("Usar base de exemplo (100k Células Brancas — Padrão)", width="stretch", type="primary"):
+    st.subheader("Bases Demonstrativas em 1 Clique (Foco Proteômica de Neutrófilos)")
+    st.caption("Carregue imediatamente coortes de Neutrófilos (Quiescente · Primed · Ativado / Single-Cell) ou Bioestatística:")
+    if st.button("Carregar Coorte Neutrófilos & Complexos Proteicos (+FASTA)", width="stretch", type="primary"):
+        df_neut = exemplo_neutrofilos_complexos()
+        bruto_neut = df_neut.to_csv(index=False).encode("utf-8")
+        _ativar_rapido(df_neut, "proteoma_neutrofilos_nprg.csv", bruto_neut, "Coorte Neutrófilos (Quiescente · Primed PAF · Ativado fMLP)", ".", ",", None, "utf-8")
+        estado["fasta_referencia"] = registros_fasta(exemplo_fasta_neutrofilos())
+        estado["fasta_ref_nome"] = "referencia_neutrofilos_human.fasta"
+        st.rerun()
+    if st.button("Carregar Single-Cell Neutrófilos (8.000 células · CE-MS / DIA)", width="stretch"):
+        df_sc = exemplo_single_cell_neutrofilos()
+        bruto_sc = df_sc.to_csv(index=False).encode("utf-8")
+        _ativar_rapido(df_sc, "single_cell_neutrofilos_8k.csv", bruto_sc, "Single-Cell Neutrophil Proteomics (CE-MS/DIA)", ".", ",", None, "utf-8")
+        st.rerun()
+    c_b1, c_b2 = st.columns(2)
+    if c_b1.button("Base 100k Leucócitos (Padrão)", width="stretch"):
         df_ex, nome_ex, hash_ex = carregar_exemplo_padrao()
         _ativar_rapido(
             df_ex,
@@ -176,17 +191,10 @@ with col_demo.container(border=True):
             hash_precalculado=hash_ex,
         )
         st.rerun()
-    if st.button("Carregar Coorte Proteômica CKD (160 amostras · 4 Batches MS)", width="stretch"):
+    if c_b2.button("Carregar Coorte Proteômica CKD", width="stretch"):
         df_ckd = exemplo_proteomica_ckd()
         bruto_ckd = df_ckd.to_csv(index=False).encode("utf-8")
         _ativar_rapido(df_ckd, "proteoma_ckd_4batches.csv", bruto_ckd, "Coorte Sintética Proteômica", ".", ",", None, "utf-8")
-        st.rerun()
-    if st.button("Carregar Coorte Neutrófilos & Complexos Proteicos (+FASTA)", width="stretch"):
-        df_neut = exemplo_neutrofilos_complexos()
-        bruto_neut = df_neut.to_csv(index=False).encode("utf-8")
-        _ativar_rapido(df_neut, "proteoma_neutrofilos_pma.csv", bruto_neut, "Coorte Ativação de Neutrófilos", ".", ",", None, "utf-8")
-        estado["fasta_referencia"] = registros_fasta(exemplo_fasta_neutrofilos())
-        estado["fasta_ref_nome"] = "referencia_neutrofilos_human.fasta"
         st.rerun()
 
 with st.expander("🧬 Upload Pareado para Proteômica (Matriz Proteínas × Amostras + Metadados + FASTA opcional)", expanded=False):
@@ -290,9 +298,9 @@ if "estudo" in estado:
     )
 
     # Barra horizontal compacta para refinar papéis das colunas a qualquer momento
-    with st.expander("⚙ Ajustar mapeamento de Grupo, Lote Técnico (Batch), ID ou Unidades", expanded=False):
+    with st.expander("⚙ Ajustar mapeamento de Grupo, Doador (Pareamento), Lote Técnico (Batch), ID ou Unidades", expanded=False):
         todas_cols = list(df.columns)
-        m1, m2, m3, m4 = st.columns(4)
+        m1, m2, m3, m4, m5 = st.columns(5)
         op_id = [None, *todas_cols]
         novo_id = m1.selectbox(
             "Identificador da amostra",
@@ -302,24 +310,31 @@ if "estudo" in estado:
         )
         op_grp = [None, *[c for c in todas_cols if c != novo_id]]
         novo_grp = m2.selectbox(
-            "Coluna de Grupo / Condição",
+            "Coluna de Grupo / Estado",
             op_grp,
             index=op_grp.index(meta.get("grupo")) if meta.get("grupo") in op_grp else 0,
             format_func=lambda v: v or "Sem agrupamento",
         )
-        op_lote = [None, *[c for c in todas_cols if c not in (novo_id, novo_grp)]]
-        novo_lote = m3.selectbox(
-            "Coluna de Lote Técnico (Batch)",
+        op_don = [None, *[c for c in todas_cols if c not in (novo_id, novo_grp)]]
+        novo_don = m3.selectbox(
+            "Doador / Pareamento",
+            op_don,
+            index=op_don.index(meta.get("doador")) if meta.get("doador") in op_don else 0,
+            format_func=lambda v: v or "Não pareado",
+        )
+        op_lote = [None, *[c for c in todas_cols if c not in (novo_id, novo_grp, novo_don)]]
+        novo_lote = m4.selectbox(
+            "Lote Técnico (Batch)",
             op_lote,
             index=op_lote.index(meta.get("lote")) if meta.get("lote") in op_lote else 0,
             format_func=lambda v: v or "Nenhum lote técnico",
         )
-        unid_comum = m4.text_input(
+        unid_comum = m5.text_input(
             "Unidade comum (opcional)",
             value=next(iter(meta.get("unidades", {}).values()), ""),
-            placeholder="Ex.: Log2 Intensidade, mg/dL",
+            placeholder="Ex.: Log2 Intensidade",
         )
-        candidatas_rest = [c for c in todas_cols if c not in (novo_id, novo_grp, novo_lote)]
+        candidatas_rest = [c for c in todas_cols if c not in (novo_id, novo_grp, novo_don, novo_lote)]
         default_meds = [c for c in medidas_atuais if c in candidatas_rest] or candidatas_rest
         novas_medidas = st.multiselect("Medidas numéricas ativas", candidatas_rest, default=default_meds)
 
@@ -330,6 +345,7 @@ if "estudo" in estado:
             estudo["bases"]["Original"]["df"] = df_novo
             meta["identificador"] = novo_id
             meta["grupo"] = novo_grp
+            meta["doador"] = novo_don
             meta["lote"] = novo_lote
             meta["medidas"] = novas_medidas
             meta["unidades"] = {c: unid_comum for c in novas_medidas}

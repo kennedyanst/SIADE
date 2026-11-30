@@ -199,10 +199,37 @@ def detectar_comunidades(
     return filtradas
 
 
+COMPARTIMENTOS_NEUTROFILO = {
+    "Complexo NADPH Oxidase (Burst Oxidativo)": {"CYBB", "CYBA", "NCF1", "NCF2", "NCF4", "RAC1", "RAC2"},
+    "Grânulo Azurófilo / Primário & NETose": {"MPO", "ELANE", "CTSG", "PRTN3", "AZU1", "BPI", "DEFA1", "DEFA3", "DEFA4", "PADI4", "SRGN"},
+    "Grânulo Específico / Secundário (Defesa)": {"LTF", "LCN2", "NGAL", "CAMP", "OLFM4", "CEACAM8", "CHI3L1", "CYB5R4"},
+    "Grânulo de Gelatinase / Terciário": {"MMP9", "MMP8", "ARG1", "CRISP3", "TIMP2"},
+    "Citoesqueleto, Priming & Exocitose (NPRG)": {"COTL1", "SCIN", "CLIC1", "RAB27A", "LCP1", "CORO1A", "ACTB", "VASP", "S100A8", "S100A9"},
+    "Proteassoma Core 20S": {"PSMA1", "PSMA2", "PSMA3", "PSMA4", "PSMA5", "PSMB1", "PSMB2", "PSMB5"},
+    "Inflamassoma NLRP3": {"NLRP3", "PYCARD", "CASP1", "IL1B", "GSDMD"},
+}
+
+
+def classificar_compartimento_neutrofilo(membros: list[str]) -> str:
+    """Identifica o compartimento subcelular / grânulo predominante de um cluster de proteínas em neutrófilos."""
+    conj = {m.strip().upper() for m in membros}
+    hits = []
+    for nome_comp, genes_ref in COMPARTIMENTOS_NEUTROFILO.items():
+        inter = len(conj & genes_ref)
+        if inter > 0:
+            hits.append((inter, nome_comp))
+    if not hits:
+        return "Módulo Não Catalogado / Candidato De Novo"
+    hits.sort(key=lambda x: x[0], reverse=True)
+    if len(hits) >= 2 and hits[1][0] >= 2:
+        return f"{hits[0][1].split(' (')[0]} + {hits[1][1].split(' (')[0]}"
+    return hits[0][1]
+
+
 def ppi_referencia_humana() -> pd.DataFrame:
     """
     Base de referência PPI simplificada (padrão STRING / BioGRID) cobrindo complexos humanos clássicos
-    de ativação de neutrófilos, inflamação, proteassoma e matriz/biomarcadores renais.
+    de ativação e priming de neutrófilos, grânulos, inflamação, proteassoma e biomarcadores renais.
     """
     pares = [
         # Complexo NADPH Oxidase (Burst Oxidativo em Neutrófilos)
@@ -212,6 +239,10 @@ def ppi_referencia_humana() -> pd.DataFrame:
         # Grânulo Azurófilo / NETose
         ("MPO", "ELANE", 0.960), ("ELANE", "CTSG", 0.975), ("ELANE", "PRTN3", 0.968),
         ("CTSG", "PRTN3", 0.952), ("MPO", "CTSG", 0.935), ("AZU1", "ELANE", 0.948),
+        # Maquinaria de Priming, Citoesqueleto & Exocitose de Grânulos Específicos/Gelatinase
+        ("COTL1", "SCIN", 0.895), ("COTL1", "ACTB", 0.965), ("SCIN", "ACTB", 0.950),
+        ("COTL1", "CLIC1", 0.845), ("RAB27A", "MMP9", 0.880), ("RAB27A", "LTF", 0.870),
+        ("LTF", "CAMP", 0.925), ("LTF", "LCN2", 0.940), ("CAMP", "MMP9", 0.890),
         # Inflamassoma NLRP3 & Alarminas Calprotectina
         ("S100A8", "S100A9", 0.999), ("NLRP3", "PYCARD", 0.998), ("PYCARD", "CASP1", 0.996),
         ("NLRP3", "CASP1", 0.985), ("CASP1", "IL1B", 0.990),
@@ -326,9 +357,11 @@ def anotar_complexos_e_novidade(
             categoria = "Complexo Canônico Validado"
             recrutadas = []
 
+        comp_neut = classificar_compartimento_neutrofilo(membros)
         linhas_clusters.append(
             {
                 "Cluster": cid,
+                "Compartimento Funcional": comp_neut,
                 "Classificação": categoria,
                 "Subunidades": n_nos,
                 "Arestas": n_ar,

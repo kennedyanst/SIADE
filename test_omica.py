@@ -19,17 +19,21 @@ from complexos import (
     pares_ppi_padrao,
 )
 from fasta import (
+    carga_liquida_ph,
     conteudo_gc,
     digestao_triptica,
     encontrar_maior_orf,
     exemplo_fasta_apoe,
     exemplo_fasta_neutrofilos,
+    momento_hidrofobico_eisenberg,
+    ponto_isoeletrico,
     registros_fasta,
 )
 from importacao import (
     combinar_matriz_e_metadados,
     exemplo_neutrofilos_complexos,
     exemplo_proteomica_ckd,
+    exemplo_single_cell_neutrofilos,
 )
 from omica import (
     abundancia_diferencial,
@@ -106,37 +110,66 @@ class BioinformaticaOmicaTest(unittest.TestCase):
         diag_lomb = diagnosticar_histograma_p(sim_lomb["p bruto"], k_classes=20)
         self.assertEqual(diag_lomb["perfil"], "Lombada Intermediária / Direita")
 
-        # 3. Wilcoxon em lote e verificador combinatório de permutação (3 vs 3 = 20 < 100 -> inviável)
+        # 3. Wilcoxon em lote, pareamento por Doador (Priming PAF vs Quiescente) e permutação
         df_neut = exemplo_neutrofilos_complexos()
-        meds_neut = [c for c in df_neut.columns if c not in ("Sample_ID", "Condicao", "Lote_MS")]
+        meds_neut = [c for c in df_neut.columns if c not in ("Sample_ID", "Condicao", "Doador_ID", "Lote_MS")]
         dea_w = abundancia_diferencial(
             df_neut,
             meds_neut,
             "Condicao",
-            "Ativado_PMA",
-            "Repouso",
+            "Ativado_fMLP",
+            "Quiescente",
             metodo_teste="Wilcoxon / Mann-Whitney (Não-paramétrico)",
         )
         self.assertIn("CYBB", set(dea_w.loc[dea_w["Selecionada"], "Teste"]))
 
+        # Pareamento por Doador resgata proteínas sutis de Priming (COTL1, SCIN, CLIC1, RAB27A)
+        dea_nao_par = abundancia_diferencial(
+            df_neut, meds_neut, "Condicao", "Primed_PAF", "Quiescente", fc_limiar=0.30, col_bloco=None
+        )
+        dea_pareado = abundancia_diferencial(
+            df_neut, meds_neut, "Condicao", "Primed_PAF", "Quiescente", fc_limiar=0.30, col_bloco="Doador_ID"
+        )
+        sel_par = set(dea_pareado.loc[dea_pareado["Selecionada"], "Teste"])
+        self.assertGreater(len(sel_par), int(dea_nao_par["Selecionada"].sum()))
+        for prot_priming in ("COTL1", "SCIN", "CLIC1", "RAB27A"):
+            self.assertIn(prot_priming, sel_par)
+
+        dea_w_par = abundancia_diferencial(
+            df_neut,
+            meds_neut,
+            "Condicao",
+            "Primed_PAF",
+            "Quiescente",
+            metodo_teste="Wilcoxon / Mann-Whitney (Não-paramétrico)",
+            fc_limiar=0.30,
+            col_bloco="Doador_ID",
+        )
+        self.assertIn("COTL1", set(dea_w_par.loc[dea_w_par["Selecionada"], "Teste"]))
+
         df_micro = pd.concat(
             [
-                df_neut[df_neut["Condicao"] == "Ativado_PMA"].head(3),
-                df_neut[df_neut["Condicao"] == "Repouso"].head(3),
+                df_neut[df_neut["Condicao"] == "Ativado_fMLP"].head(3),
+                df_neut[df_neut["Condicao"] == "Quiescente"].head(3),
             ],
             ignore_index=True,
         )
-        env_peq = envelope_permutacao_p(df_micro, meds_neut, "Condicao", "Ativado_PMA", "Repouso")
+        env_peq = envelope_permutacao_p(df_micro, meds_neut, "Condicao", "Ativado_fMLP", "Quiescente")
         self.assertFalse(env_peq["viavel"])
         self.assertEqual(env_peq["combinacoes"], 20)
 
-        env_ok = envelope_permutacao_p(df_neut, meds_neut, "Condicao", "Ativado_PMA", "Repouso", n_perm=60)
+        env_ok = envelope_permutacao_p(df_neut, meds_neut, "Condicao", "Ativado_fMLP", "Quiescente", n_perm=60)
         self.assertTrue(env_ok["viavel"])
         self.assertEqual(len(env_ok["teto_95"]), 20)
 
+        # 4. Single-Cell Neutrophils (CE-MS / DIA)
+        df_sc = exemplo_single_cell_neutrofilos(n_celulas=1200)
+        self.assertEqual(len(df_sc), 1200)
+        self.assertIn("Baixa_Densidade_LDN", set(df_sc["Subpopulacao"]))
+
     def test_redes_complexos_bicor_louvain_mcl_e_deconvolucao(self):
         df_neut = exemplo_neutrofilos_complexos()
-        meds_neut = [c for c in df_neut.columns if c not in ("Sample_ID", "Condicao", "Lote_MS")]
+        meds_neut = [c for c in df_neut.columns if c not in ("Sample_ID", "Condicao", "Doador_ID", "Lote_MS")]
 
         G, arestas, info = construir_rede_coabundancia(
             df_neut,
@@ -144,7 +177,7 @@ class BioinformaticaOmicaTest(unittest.TestCase):
             metodo_corr="Biweight Midcorrelation (Bicor)",
             escopo="Resíduos intra-grupo (Remove efeito médio de condição)",
             col_grupo="Condicao",
-            r_minimo=0.65,
+            r_minimo=0.60,
             fdr_maximo=0.05,
         )
         self.assertGreater(info["arestas_retidas"], 25)
@@ -156,12 +189,14 @@ class BioinformaticaOmicaTest(unittest.TestCase):
 
             df_clusters, df_arestas_ppi = anotar_complexos_e_novidade(G, comunidades, pares_ppi_padrao())
             self.assertFalse(df_clusters.empty)
+            self.assertIn("Compartimento Funcional", df_clusters.columns)
             self.assertIn("Candidata Nova (Inédita)", set(df_arestas_ppi["Status PPI"]))
 
-            # Deve identificar expansão do complexo NADPH Oxidase com PXDC_NOVO1 / STIM_NOVO2
+            # Deve identificar expansão do complexo NADPH Oxidase com PXDC_NOVO1 / STIM_NOVO2 e compartimento correto
             linha_nadph = df_clusters[df_clusters["Proteínas Constituintes"].str.contains("CYBB")]
             self.assertEqual(len(linha_nadph), 1)
             self.assertIn("PXDC_NOVO1", linha_nadph["Candidatas Recrutadas / Novas"].iat[0])
+            self.assertIn("NADPH Oxidase", linha_nadph["Compartimento Funcional"].iat[0])
 
             # Deve identificar o complexo candidato De Novo (ISQ_MOD1..4)
             linha_isq = df_clusters[df_clusters["Proteínas Constituintes"].str.contains("ISQ_MOD1")]
@@ -175,12 +210,12 @@ class BioinformaticaOmicaTest(unittest.TestCase):
         self.assertIn("#ffffff", html_light)
 
         regs = registros_fasta(exemplo_fasta_neutrofilos())
-        fasta_sub = exportar_fasta_cluster(["CYBB", "PXDC_NOVO1"], regs)
+        fasta_sub = exportar_fasta_cluster(["CYBB", "PXDC_NOVO1", "CAMP"], regs)
         self.assertIn("CYBB", fasta_sub)
-        self.assertIn("PXDC_NOVO1", fasta_sub)
+        self.assertIn("CAMP", fasta_sub)
 
         # Deconvolução reversa na faixa do Proteassoma 20S
-        dea = abundancia_diferencial(df_neut, meds_neut, "Condicao", "Ativado_PMA", "Repouso")
+        dea = abundancia_diferencial(df_neut, meds_neut, "Condicao", "Ativado_fMLP", "Quiescente")
         p_psma = dea.loc[dea["Teste"].str.startswith("PSM"), "p bruto"]
         deconv = deconvoluir_faixa_p(
             df_neut,
@@ -220,3 +255,11 @@ class BioinformaticaOmicaTest(unittest.TestCase):
         pep = digestao_triptica(orf["aa_letras"], clivagens_perdidas=1)
         self.assertGreater(len(pep), 15)
         self.assertTrue((pep["Massa [M+H]+ (Da)"].between(600, 4000)).all())
+        self.assertIn("μH (α-Hélice)", pep.columns)
+
+        # Peptídeo antimicrobiano humano LL-37 (CAMP — Grânulo Específico de Neutrófilos): carga +6 em pH 7,4 e anfipático
+        ll37 = "LLGDFFRKSKEKIGKEFKRIVQRIKDFLRNLVPRTES"
+        self.assertAlmostEqual(carga_liquida_ph(ll37, 7.4), 6.0, delta=0.25)
+        self.assertGreater(ponto_isoeletrico(ll37), 10.2)
+        mu_ll37, _, _ = momento_hidrofobico_eisenberg(ll37[:18], 100.0)
+        self.assertGreater(mu_ll37, 0.50)

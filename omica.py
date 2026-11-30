@@ -501,11 +501,110 @@ def abundancia_diferencial(
     metodo_ajuste: str = "fdr_bh",
     alfa: float = 0.05,
     fc_limiar: float = 0.58,
+    col_bloco: str | None = None,
 ) -> pd.DataFrame:
     """
     Executa análise de abundância/expressão diferencial em lote para todas as variáveis numéricas
-    (proteínas/genes), retornando Log2 FC, estatística t, p bruto, p ajustado e classificação p/ Volcano Plot.
+    (proteínas/genes), com suporte opcional a desenho pareado por Doador/Bloco (Donor-Paired DEA).
     """
+    if col_bloco and col_bloco in df.columns:
+        df_a = (
+            df.loc[df[col_grupo] == grupo_a, [col_bloco, *medidas]]
+            .dropna(subset=[col_bloco])
+            .copy()
+        )
+        df_b = (
+            df.loc[df[col_grupo] == grupo_b, [col_bloco, *medidas]]
+            .dropna(subset=[col_bloco])
+            .copy()
+        )
+        df_a[medidas] = df_a[medidas].apply(pd.to_numeric, errors="coerce")
+        df_b[medidas] = df_b[medidas].apply(pd.to_numeric, errors="coerce")
+        grp_a = df_a.groupby(df_a[col_bloco].astype(str))[medidas].mean()
+        grp_b = df_b.groupby(df_b[col_bloco].astype(str))[medidas].mean()
+        comuns = grp_a.index.intersection(grp_b.index)
+        if len(comuns) < 3:
+            raise ValueError(
+                f"O pareamento por '{col_bloco}' exige ao menos 3 doadores/blocos presentes em ambos os estados ({len(comuns)} encontrados)."
+            )
+        Xa_full = grp_a.loc[comuns].to_numpy(dtype=float)
+        Xb_full = grp_b.loc[comuns].to_numpy(dtype=float)
+        par_ok = np.isfinite(Xa_full) & np.isfinite(Xb_full)
+        n_pares_col = np.sum(par_ok, axis=0)
+        validas = n_pares_col >= 3
+        if not np.any(validas):
+            raise ValueError("Nenhuma variável possui pelo menos 3 pares completos entre os grupos selecionados.")
+
+        nomes_val = [m for m, ok in zip(medidas, validas) if ok]
+        Xa = np.where(par_ok[:, validas], Xa_full[:, validas], np.nan)
+        Xb = np.where(par_ok[:, validas], Xb_full[:, validas], np.nan)
+        n_d = n_pares_col[validas].astype(float)
+        ma = np.nanmean(Xa, axis=0)
+        mb = np.nanmean(Xb, axis=0)
+        escala_log2 = bool(np.nanmax(np.abs(np.concatenate([ma, mb]))) <= 45)
+        D = (Xa - Xb) if escala_log2 else np.log2(np.maximum(Xa, 1e-9) / np.maximum(Xb, 1e-9))
+        log2_fc = np.nanmean(D, axis=0)
+        vd = np.nanvar(D, axis=0, ddof=1)
+        gl_p = np.maximum(1.0, n_d - 1.0)
+
+        if metodo_teste == "Moderado (Empirical Bayes / Limma)":
+            s2_pos = vd[vd > 1e-10]
+            s0_sq = float(np.median(s2_pos)) if s2_pos.size else 1e-4
+            if s2_pos.size >= 5:
+                z_var = np.log(s2_pos)
+                disp = max(float(np.var(z_var, ddof=1)) - float(np.mean(2.0 / gl_p[vd > 1e-10])), 0.05)
+                d0 = float(np.clip(2.0 / disp, 2.0, 25.0))
+            else:
+                d0 = 4.0
+            s2_mod = (d0 * s0_sq + gl_p * vd) / (d0 + gl_p)
+            erro = np.sqrt(s2_mod / n_d)
+            t_stat = log2_fc / np.where(erro > 1e-12, erro, np.nan)
+            p_bruto = 2.0 * stats.t.sf(np.abs(t_stat), df=d0 + gl_p)
+        elif metodo_teste == "Wilcoxon / Mann-Whitney (Não-paramétrico)":
+            t_stat = np.zeros(len(nomes_val))
+            p_bruto = np.ones(len(nomes_val))
+            for j in range(len(nomes_val)):
+                dj = D[np.isfinite(D[:, j]), j]
+                dj_nz = dj[np.abs(dj) > 1e-12]
+                if dj_nz.size < 3:
+                    t_stat[j], p_bruto[j] = 0.0, 1.0
+                else:
+                    res_w = stats.wilcoxon(dj_nz, alternative="two-sided")
+                    sinal = 1.0 if np.median(dj_nz) >= 0 else -1.0
+                    t_stat[j] = sinal * abs(stats.norm.isf(min(0.4999, max(1e-15, res_w.pvalue / 2.0))))
+                    p_bruto[j] = float(res_w.pvalue)
+        else:  # t Pareado intra-doador
+            erro = np.sqrt(vd / n_d)
+            t_stat = log2_fc / np.where(erro > 1e-12, erro, np.nan)
+            p_bruto = 2.0 * stats.t.sf(np.abs(t_stat), df=gl_p)
+
+        p_bruto = np.clip(np.nan_to_num(p_bruto, nan=1.0), 1e-300, 1.0)
+        rejeita, p_adj, *_ = multipletests(p_bruto, alpha=alfa, method=metodo_ajuste)
+        p_adj = np.clip(p_adj, 1e-300, 1.0)
+        status = np.where(
+            rejeita & (log2_fc >= fc_limiar),
+            f"Aumentada em {grupo_a}",
+            np.where(rejeita & (log2_fc <= -fc_limiar), f"Reduzida em {grupo_a}", "Não significativa"),
+        )
+        return (
+            pd.DataFrame(
+                {
+                    "Teste": nomes_val,
+                    f"Média {grupo_a}": ma,
+                    f"Média {grupo_b}": mb,
+                    "Log2 FC": log2_fc,
+                    "Estatística t": t_stat,
+                    "p bruto": p_bruto,
+                    "p ajustado": p_adj,
+                    "-Log10(p ajustado)": -np.log10(p_adj),
+                    "Selecionada": rejeita & (np.abs(log2_fc) >= fc_limiar),
+                    "Regulação": status,
+                }
+            )
+            .sort_values("p ajustado", ascending=True)
+            .reset_index(drop=True)
+        )
+
     sub_a = df.loc[df[col_grupo] == grupo_a, medidas].apply(pd.to_numeric, errors="coerce")
     sub_b = df.loc[df[col_grupo] == grupo_b, medidas].apply(pd.to_numeric, errors="coerce")
 

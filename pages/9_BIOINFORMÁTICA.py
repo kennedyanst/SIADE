@@ -62,10 +62,16 @@ if modo == "Abundância Diferencial da Matriz (Volcano + FDR)":
         st.stop()
 
     grupos_disp = list(df[grupo_col].dropna().unique())
+    nomes_ref_basal = ("controle", "quiescente", "repouso", "basal", "quiescent_maduro", "quiescente_maduro")
+    ref_sug = next((g for g in grupos_disp if str(g).lower() in nomes_ref_basal), None)
+    idx_ga = next((i for i, g in enumerate(grupos_disp) if g != ref_sug), 0) if ref_sug else 0
+
     with st.container(border=True):
         c1, c2, c3, c4, c5 = st.columns([1.0, 1.0, 1.4, 1.2, 0.8])
-        ga = c1.selectbox("Grupo A (Caso)", grupos_disp, index=0)
-        gb = c2.selectbox("Grupo B (Referência)", [g for g in grupos_disp if g != ga], index=0)
+        ga = c1.selectbox("Grupo A (Caso / Estímulo)", grupos_disp, index=idx_ga)
+        op_gb = [g for g in grupos_disp if g != ga]
+        idx_gb = op_gb.index(ref_sug) if ref_sug in op_gb else 0
+        gb = c2.selectbox("Grupo B (Referência / Basal)", op_gb, index=idx_gb)
         metodo_t = c3.selectbox(
             "Estatística por proteína/gene",
             [
@@ -78,8 +84,21 @@ if modo == "Abundância Diferencial da Matriz (Volcano + FDR)":
         metodo = c4.selectbox("Correção múltipla", list(metodos.keys()))
         alfa = c5.selectbox("Limiar FDR / α", [0.01, 0.05, 0.10], index=1)
 
-    c_sl1, c_sl2 = st.columns([2, 1.3], vertical_alignment="center")
-    fc_limiar = c_sl1.slider("Limiar biológico |Log₂ Fold-Change|", 0.0, 2.5, 0.58, step=0.05)
+    candidatas_bloco = [
+        c for c in df.columns
+        if c not in medidas and c != grupo_col and c != estudo["meta"].get("identificador") and df[c].nunique(dropna=True) >= 3
+    ]
+    doador_meta = estudo["meta"].get("doador")
+    op_bloco = [None, *candidatas_bloco]
+    c_sl0, c_sl1, c_sl2 = st.columns([1.25, 1.55, 1.25], vertical_alignment="center")
+    col_bloco = c_sl0.selectbox(
+        "Pareamento por Doador / Sujeito",
+        op_bloco,
+        index=op_bloco.index(doador_meta) if doador_meta in op_bloco else 0,
+        format_func=lambda v: f"Pareado por {v}" if v else "Independente (Não pareado)",
+        help="Remove a variação basal inter-doador (ex.: tubos Quiescente, Primed e Ativado do mesmo voluntário).",
+    )
+    fc_limiar = c_sl1.slider("Limiar biológico |Log₂ Fold-Change|", 0.0, 2.5, 0.35 if col_bloco else 0.58, step=0.05)
     usar_perm = c_sl2.checkbox(
         "Envelope de permutação (preserva correlação)",
         value=False,
@@ -88,7 +107,7 @@ if modo == "Abundância Diferencial da Matriz (Volcano + FDR)":
 
     try:
         res = abundancia_diferencial(
-            df, medidas, grupo_col, ga, gb, metodo_t, metodos[metodo], alfa, fc_limiar
+            df, medidas, grupo_col, ga, gb, metodo_t, metodos[metodo], alfa, fc_limiar, col_bloco=col_bloco
         )
     except ValueError as erro:
         st.warning(str(erro))
