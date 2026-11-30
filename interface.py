@@ -13,10 +13,12 @@ import streamlit as st
 from matplotlib.figure import Figure
 
 
+from importacao import CSV_MB, MODO_CLOUD, XLSX_MB
+
+
 RAIZ = Path(__file__).resolve().parent
-MODO_CLOUD = os.environ.get("SIADE_CLOUD") == "1"
 MAX_VERSOES = 8 if MODO_CLOUD else 24
-MAX_MEMORIA_MB = 96 if MODO_CLOUD else 1536
+MAX_MEMORIA_MB = 320 if MODO_CLOUD else 1536
 
 PAGINAS = {
     "Base de dados": "1_BASE.py",
@@ -316,7 +318,7 @@ def ajuda(texto):
 
 def aviso_dados():
     st.caption(
-        "Suporte a bases biomédicas e matrizes ômicas locais até 500 MiB (CSV/TSV) e 100 MiB (Excel). Remova dados pessoais sensíveis antes de compartilhar exportações."
+        f"Suporte a bases biomédicas e matrizes ômicas até {CSV_MB} MiB (CSV/TSV) e {XLSX_MB} MiB (Excel). Remova dados pessoais sensíveis antes de compartilhar exportações."
     )
 
 
@@ -480,6 +482,10 @@ def estilizar_eixo(ax, titulo="", xlabel="", ylabel="", ct=None):
 
 def estilizar_legenda(ax, fontsize=8.0, loc=None):
     ct = cores_tema()
+    if loc is None:
+        n_pts = sum(len(col.get_offsets()) for col in ax.collections if hasattr(col, "get_offsets"))
+        if n_pts > 2000:
+            loc = "upper right"
     kwargs = {"facecolor": ct["fundo_leg"], "edgecolor": ct["spine"], "labelcolor": ct["texto"], "fontsize": fontsize}
     if loc:
         kwargs["loc"] = loc
@@ -583,16 +589,22 @@ def figura_png(figura: Figure) -> bytes:
 
 
 def resultado(tabela, meta, prefixo, figura=None, mostrar_abas=False):
+    max_tela = 5_000
+    tabela_tela = tabela.head(max_tela) if len(tabela) > max_tela else tabela
     if mostrar_abas and figura is not None:
         aba_graf, aba_tab = st.tabs(["◆ Visualização Gráfica", "≡ Tabela de Resultados"])
         with aba_graf:
             st.pyplot(figura, width="stretch")
         with aba_tab:
-            st.dataframe(tabela, hide_index=True, width="stretch")
+            st.dataframe(tabela_tela, hide_index=True, width="stretch")
+            if len(tabela) > max_tela:
+                st.caption(f"Exibindo {max_tela:,} de {len(tabela):,} linhas em tela para fluidez; o download CSV exporta a tabela integral.")
     else:
         if figura is not None:
             st.pyplot(figura, width="stretch")
-        st.dataframe(tabela, hide_index=True, width="stretch")
+        st.dataframe(tabela_tela, hide_index=True, width="stretch")
+        if len(tabela) > max_tela:
+            st.caption(f"Exibindo {max_tela:,} de {len(tabela):,} linhas em tela para fluidez; o download CSV exporta a tabela integral.")
 
     completo = st.checkbox(
         "Incluir origem, cabeçalhos e histórico completo no manifesto JSON",

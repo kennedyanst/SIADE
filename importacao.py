@@ -11,13 +11,21 @@ import pandas as pd
 from openpyxl import load_workbook
 
 
-MODO_CLOUD = os.environ.get("SIADE_CLOUD") == "1"
+def detectar_nuvem() -> bool:
+    """Detecta execução no Streamlit Community Cloud (ou via variável SIADE_CLOUD=1/0)."""
+    flag = os.environ.get("SIADE_CLOUD")
+    if flag in ("0", "1"):
+        return flag == "1"
+    return Path("/mount/src").exists() or bool(os.environ.get("STREAMLIT_SHARING_MODE"))
 
-CSV_MB = 12 if MODO_CLOUD else 500
-XLSX_MB = 3 if MODO_CLOUD else 100
-LINHAS = 100_000 if MODO_CLOUD else 1_000_000
-COLUNAS = 120 if MODO_CLOUD else 5_000
-CELULAS = 600_000 if MODO_CLOUD else 50_000_000
+
+MODO_CLOUD = detectar_nuvem()
+
+CSV_MB = 50 if MODO_CLOUD else 500
+XLSX_MB = 15 if MODO_CLOUD else 100
+LINHAS = 200_000 if MODO_CLOUD else 1_000_000
+COLUNAS = 1_500 if MODO_CLOUD else 5_000
+CELULAS = 5_000_000 if MODO_CLOUD else 50_000_000
 
 
 def separador_sugerido(conteudo):

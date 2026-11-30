@@ -140,25 +140,34 @@ marcadores = ("o", "^", "s", "D", "P", "X")
 pc_ant, var_ant = diag_antes["pca_df"], diag_antes["var_explicada"]
 pc_dep, var_dep = diag_depois["pca_df"], diag_depois["var_explicada"]
 
+# Subamostragem exclusivamente visual para manter fluidez em matrizes de 100k+ linhas (cálculo SVD/ComBat usa 100% dos dados)
+if len(df) > 3_500:
+    pos_vis = np.linspace(0, len(df) - 1, 3_500, dtype=int)
+    df_vis = df.iloc[pos_vis]
+    pc_ant_vis = pc_ant.iloc[pos_vis]
+    pc_dep_vis = pc_dep.iloc[pos_vis]
+else:
+    df_vis, pc_ant_vis, pc_dep_vis = df, pc_ant, pc_dep
+
 for i_b, b_val in enumerate(lotes_unicos):
     cor = ct["paleta"][i_b % len(ct["paleta"])]
-    mask_b = df[col_lote].astype(str) == b_val
-    ax1.scatter(pc_ant.loc[mask_b, "PC1"], pc_ant.loc[mask_b, "PC2"], color=cor, s=30, alpha=0.82, label=b_val)
+    mask_b = df_vis[col_lote].astype(str) == b_val
+    ax1.scatter(pc_ant_vis.loc[mask_b, "PC1"], pc_ant_vis.loc[mask_b, "PC2"], color=cor, s=30, alpha=0.82, label=b_val)
 
 estilizar_eixo(ax1, f"PCA Antes — Segregado por {col_lote}", f"PC1 ({var_ant[0]:.1f}% var.)", f"PC2 ({var_ant[1]:.1f}% var.)", ct)
-estilizar_legenda(ax1, fontsize=8)
+estilizar_legenda(ax1, fontsize=8, loc="upper right")
 
 for i_g, g_val in enumerate(grupos_unicos):
     mk = marcadores[i_g % len(marcadores)]
     for i_b, b_val in enumerate(lotes_unicos):
         cor = ct["paleta"][i_b % len(ct["paleta"])]
-        mask = (df[col_lote].astype(str) == b_val) & (
-            (df[col_grupo].astype(str) == g_val) if g_val is not None else True
+        mask = (df_vis[col_lote].astype(str) == b_val) & (
+            (df_vis[col_grupo].astype(str) == g_val) if g_val is not None else True
         )
         lbl = f"{g_val} ({mk})" if (g_val is not None and i_b == 0) else (b_val if g_val is None else None)
         ax2.scatter(
-            pc_dep.loc[mask, "PC1"],
-            pc_dep.loc[mask, "PC2"],
+            pc_dep_vis.loc[mask, "PC1"],
+            pc_dep_vis.loc[mask, "PC2"],
             color=cor,
             marker=mk,
             s=34,
@@ -169,7 +178,7 @@ for i_g, g_val in enumerate(grupos_unicos):
         )
 
 estilizar_eixo(ax2, f"PCA Após {metodo_corr}", f"PC1 ({var_dep[0]:.1f}% var.)", f"PC2 ({var_dep[1]:.1f}% var.)", ct)
-estilizar_legenda(ax2, fontsize=8)
+estilizar_legenda(ax2, fontsize=8, loc="upper right")
 
 tab_pca = pd.concat(
     [

@@ -4,9 +4,10 @@ import os
 import pandas as pd
 
 
-MODO_CLOUD = os.environ.get("SIADE_CLOUD") == "1"
-FASTA_MB = 1 if MODO_CLOUD else 200
-MAX_REGISTROS = 500 if MODO_CLOUD else 50_000
+from importacao import MODO_CLOUD
+
+FASTA_MB = 25 if MODO_CLOUD else 200
+MAX_REGISTROS = 10_000 if MODO_CLOUD else 50_000
 
 CODIGOS = {
     "GCU": "Alanina (Ala)", "GCC": "Alanina (Ala)", "GCA": "Alanina (Ala)", "GCG": "Alanina (Ala)",
